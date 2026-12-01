@@ -1,0 +1,42 @@
+name: Node tests
+
+# Runs every Node test suite that passes on a clean checkout, on every pull
+# request and on pushes to main. PR #43 once deleted the left-stick conveyor
+# control from pico-webapp/js/app.js and no check turned red; the pico-webapp
+# job now includes tests/conveyor-wiring.test.js, which does.
+#
+# There is no path filter on purpose: a path-filtered workflow does not report
+# on other pull requests, and a required check that never reports blocks them.
+# detection-relay is left out because test/hud-proxy.test.mjs hangs on a clean
+# checkout.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [pico-webapp, n8n, PICOmyAPP, thingsboard]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Run tests
+        run: npm test --prefix "${{ matrix.suite }}"

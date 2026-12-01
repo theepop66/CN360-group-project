@@ -188,7 +188,7 @@ verify your own wiring, power, direction and stopping behavior after setup.
 | Input | Command | Requirement |
 | --- | --- | --- |
 | X, left | Manual mode | Controller idle |
-| Y, left | Auto mode | Controller idle |
+| Y, left | Capture & inspect: take a photo and let the AI inspect it (advice only, no machine command) | n8n workflow active; the HUD server can reach n8n (`--n8n-origin`) |
 | Side Grip, either hand | Servo Sweep | Manual and idle; one command per press |
 | A, right | Reject | Current item awaiting Verdict |
 | B, right | Pass | Current item awaiting Verdict |
@@ -210,7 +210,7 @@ in the default firmware. The bench flag and item/timeout requirements are
 documented in [360ControlUnit/README.md](../360ControlUnit/README.md). A/B do
 not manufacture an item identity when no item is awaiting a Verdict. In Manual,
 a reject Verdict alerts without moving the servo; use Grip for a deliberate
-manual Sweep.
+manual Sweep. Auto no longer has a controller button; use the **Auto** toggle in the 2D HUD panel.
 
 ## 7. Optional: phone camera over WebRTC
 
@@ -273,6 +273,71 @@ but camera sessions and codes are not. Alternatively, the generic server can
 use the VR certificate from section 4 with `--phone-camera`; the phone must
 trust whichever certificate that server actually presents.
 
+### 8.1 Phone camera over a USB cable (iPhone)
+
+Status on 2026-12-01: the cable route is proven only on a **camera-only bench**
+(iPhone 11 + Lightning + Windows, 2026-11-23, PR #41 and #42). It has not been
+run together with the ESP32, n8n or the Pico.
+
+The cable and the image quality are separate settings. On that bench the web
+sender's **Original** profile delivered 540×720 (portrait) and **High detail**
+delivered 1080×1920 at about 15 FPS. A cable alone does not raise the
+resolution; the High detail profile does. Today that profile exists only on
+the bench page `usb-phone.html`. The combined server in section 8 uses
+`phone-camera.html`, which always sends the Original profile (fitted within
+960×720), and its receiver accepts at most 512 KiB per frame. The bench
+accepts 2 MiB.
+
+| Item | State |
+| --- | --- |
+| iPhone with a Lightning cable, Windows host | Bench passed: live image, `/capture`, unplugging stops the feed, reconnecting starts a new camera session |
+| iPhone with a USB-C cable | Same procedure by design; not tested |
+| Android phone with a USB-C cable | Not supported: the bench accepts only the Apple USB adapter, and the ESP32 address is fixed to the iPhone hotspot network (`172.20.10.0/28`) |
+| Raspberry Pi as the USB host | Not done (planned in `docs/specs/iphone-usb-camera-plan.md`) |
+| High detail through the combined server with the ESP32, n8n and Pico | Not done |
+
+#### Compare image quality on the bench
+
+Follow the [Windows USB camera guide](testing/iphone11-windows-usb.md):
+
+1. Install Apple Devices, connect a data cable, unlock the iPhone, tap
+   **Trust This Computer** and turn on **Personal Hotspot**.
+2. From a normal Windows terminal at the repository root run
+   `.\START-IPHONE-USB.cmd`. It uses HTTP 8082 and HTTPS 8445, prints the PC's
+   USB address, the CA download link and a pairing code, and never connects
+   to the ESP32 or AI services.
+3. Trust the printed CA on the iPhone, open the printed `[PHONE]` URL, enter
+   the code and tap **Start streaming**.
+4. On the PC open `http://localhost:8082/usb-bench`. Compare **Original** and
+   **High detail** on the same object, light and distance, and record the
+   image size, FPS and whether small marks are readable.
+
+#### Use the cable with the real controller (not yet tested end to end)
+
+In this layout the iPhone is both the camera and the network: the PC joins
+over the cable, and the Pico and ESP32 join the iPhone's Personal Hotspot over
+Wi-Fi. The ESP32 firmware already expects this network (`172.20.10.5`).
+Camera frames cross the cable; the Pico still loads the HUD over the hotspot
+Wi-Fi.
+
+1. Turn off the PC's own Wi-Fi so it has only the cable address. Run
+   `node .\pico-webapp\tools\usb-camera-bench.mjs --check` and note the PC USB
+   address (`172.20.10.3` on the 2026-11-23 bench).
+2. Follow section 8 with that address: create the certificate once with
+   `start-phone-camera.ps1 -IpAddress <PC-USB-IP>`, stop it with
+   `stop-phone-camera.ps1`, then start the combined `hud-server.mjs ...
+   --phone-camera --control-unit http://172.20.10.5` command.
+3. Connect the Pico and the ESP32 to the iPhone hotspot. Open
+   `https://<PC-USB-IP>:8443/?camera=phone&xrdebug=1` on the Pico.
+4. Prove that the frames use the cable: unplug it. The HUD must stop showing
+   live video within a few seconds. Plug it back in and tap **Start
+   streaming** again.
+
+Expect the Original profile here until the combined server gets the quality
+selector and a larger frame limit. Personal Hotspot depends on the carrier
+plan, and the Pico needs the hotspot's internet access to load A-Frame for VR
+cinema.
+
 ## 9. Optional: AI detection relay and other services
 
 Conveyor/servo controls do not require the model, n8n, Supabase or the detection
@@ -297,6 +362,12 @@ activate the AI workflow:
 - [Model service](../model-service/README.md)
 - [Raspberry Pi streaming](../raspberry-pi-streaming/README.md)
 - [ThingsBoard monitoring](../thingsboard/README.md)
+
+The left **Y** button (and **Capture & inspect** in the 2D HUD) asks n8n for one inspection through the HUD
+server's `/n8n/inspect-now` route. The default target is `http://127.0.0.1:5678` (n8n on this PC); for n8n on
+another PC start `hud-server.mjs` with `--n8n-origin http://<n8n-host>:5678`. The n8n workflow must be active:
+only the production webhook URL answers. The result is advice only and never moves the belt or servo. See
+[Capture & inspect](../pico-webapp/README.md#capture--inspect-take-a-photo).
 
 ## 10. Troubleshooting
 

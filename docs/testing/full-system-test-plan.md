@@ -1,7 +1,7 @@
 # แผนทดสอบระบบแบบครบวงจร (Full-System Test Plan)
 
 **โปรเจกต์:** CN360 — Agile AI Quality Control HUD
-**ร่างเมื่อ:** 2026-11-21 (Asia/Bangkok) ปรับปรุงล่าสุด 2026-11-23: ขอบเขตโหมดบนแว่น (D9), ENV-06, HUD-13, Safety lead ใน VR cinema และตัวเลขเทสต์อัตโนมัติ
+**ร่างเมื่อ:** 2026-11-21 (Asia/Bangkok) ปรับปรุงล่าสุด 2026-12-01: โค้ด HUD ที่ PR #43 ทับและ PR #44 ที่คืนให้ (ข้อ 0.9, P7, ENV-07, HUD-14, HUD-15); ก่อนหน้านั้น 2026-11-23: ขอบเขตโหมดบนแว่น (D9), ENV-06, HUD-13, Safety lead ใน VR cinema และตัวเลขเทสต์อัตโนมัติ
 **สถานะ:** ร่าง — **ยังไม่ได้รันการทดสอบใดๆ ตามแผนนี้** (ยกเว้นเทสต์อัตโนมัติ 3 ชุดที่รันเพื่อตรวจคำสั่ง ดูหัวข้อ 2.2)
 **เกณฑ์ตัวเลขที่ระบุ "(ข้อเสนอ)"** ต้องได้รับอนุมัติจากเจ้าของโปรเจกต์ก่อนใช้ตัดสินจริง (หัวข้อ 1.3)
 
@@ -29,6 +29,7 @@ IR sensor ─▶ ESP32 ──POST item-detected───┘  ├──POST /verd
 6. ประมาณการแรงงาน (ของผู้เขียนแผน ไม่ใช่ข้อมูลจากหลักฐาน): ราว 8–9 วันทำงานสำหรับ 2–3 คน โดย Phase 7 (เก็บภาพ ติดป้าย ประเมิน) ใช้นานที่สุด
 7. **ฮาร์ดแวร์ที่ไม่ใช้แล้ว (ผู้ใช้แจ้ง 2026-11-21):** buzzer, เซนเซอร์ IR และ relay (ผู้ใช้ระบุว่าไม่ต้องแก้ firmware) ข้อทดสอบที่ต้องมี IR ถูกพักไว้ (BLOCKED) และต้องตัดสิน D8 ก่อนว่าจะนิยามคำว่า "สมบูรณ์" อย่างไร (หัวข้อ 2.4) มีร่างระดับ M (คุมด้วยมือ + AI แสดงผล) ใน Phase M รอเจ้าของโปรเจกต์อนุมัติ ตัวเลขประมาณการแรงงานในข้อ 6 ยังไม่ได้ปรับตามนี้ HUD มีปุ่มถ่ายรูปแล้ว (Y ซ้ายใน VR cinema และปุ่ม Capture & inspect บนจอ 2D) และแสดง `AI unavailable` เมื่อ AI ล้มเหลวตั้งแต่ 2026-11-22 (ข้อ HUD-08…12)
 8. **โหมดของ HUD บนแว่น (2026-11-23):** แผนนี้ทดสอบ **2D HUD** และ **VR cinema** เท่านั้น **AR passthrough ไม่อยู่ในขอบเขต** (D9): โค้ดบังคับ WebXR `dom-overlay` ซึ่งเบราว์เซอร์แว่นส่วนใหญ่ไม่มี (ทำซ้ำใน emulator ได้ ยังไม่ได้ลองบน Pico และไม่มีหลักฐานใน repo ว่าเคยรันบนแว่น) และกลุ่มกำลังหารือจะตัดโหมดนี้ ผลตามมา: VR cinema เป็นทางเดียวที่ใช้คอนโทรลเลอร์ ต้องมีอินเทอร์เน็ตให้แว่นโหลด A-Frame (ENV-06, HUD-13) และคนใส่แว่นมองไม่เห็นของจริง จึงต้องมี Safety lead (หัวข้อ 4.6)
+9. **โค้ด HUD บน `main` ถอยหลัง (พบ 2026-11-29):** PR #43 (ย่อการ์ด VR, merge 2026-11-28) commit `pico-webapp/js/app.js` และ `index.html` รุ่นต้นเดือน พ.ย. ทับของใหม่ บน `main` จึงไม่มี: ก้านซ้ายคุมสายพาน, ตัวกันกดซ้ำ, `?fit=contain` / `?vr=1080`, ช่อง URL แบบ relative และบรรทัด `?xrdebug` เทสต์อัตโนมัติไม่จับ เพราะไม่มีเทสต์ import ไฟล์เหล่านี้ PR #44 คืนให้แล้ว แต่ยังรอรีวิว **ห้ามรัน HUD-04, HUD-05 และ MAN-xx จาก checkout ที่ยังไม่มี PR #44** (P7, ENV-07)
 
 ---
 
@@ -88,7 +89,7 @@ IR sensor ─▶ ESP32 ──POST item-detected───┘  ├──POST /verd
 
 | ชุด | ผล | หมายเหตุ |
 | --- | --- | --- |
-| `npm test --prefix pico-webapp` | 100/100 ผ่าน (2026-11-21); 144/144 ผ่าน (2026-11-23 หลัง merge `main` ครั้งแรก); **155/155 ผ่าน** (รันซ้ำ 2026-11-24 บนสาขา `feat/hud-capture-button` หลัง merge `main` ครั้งที่สอง) | ตัวเลขเพิ่มจากเทสต์ใหม่ของ PR #40 (ปุ่มถ่ายรูป, ผลล้มเหลวบน HUD, พร็อกซี `/n8n/inspect-now`, ปุ่มคอนโทรลเลอร์) และของเพื่อนที่ merge จาก `main` (รอบล่าสุดเพิ่ม 11 อัน จาก PR กล้อง iPhone USB) จะเปลี่ยนอีกถ้าตัดโหมด AR (แก้ `tests/xr-modes.test.js`) |
+| `npm test --prefix pico-webapp` | 100/100 ผ่าน (2026-11-21); 144/144 ผ่าน (2026-11-23 หลัง merge `main` ครั้งแรก); **155/155 ผ่าน** (รันซ้ำ 2026-11-24 บนสาขา `feat/hud-capture-button` หลัง merge `main` ครั้งที่สอง) | ตัวเลขเพิ่มจากเทสต์ใหม่ของ PR #40 (ปุ่มถ่ายรูป, ผลล้มเหลวบน HUD, พร็อกซี `/n8n/inspect-now`, ปุ่มคอนโทรลเลอร์) และของเพื่อนที่ merge จาก `main` (รอบล่าสุดเพิ่ม 11 อัน จาก PR กล้อง iPhone USB) จะเปลี่ยนอีกถ้าตัดโหมด AR (แก้ `tests/xr-modes.test.js`) บน `main` ได้ 132/132 ทั้งก่อนและหลัง PR #43 และบนสาขา PR #44 (2026-11-29); จำลอง merge PR #44 เข้า PR #40 ได้ 155/155 **ชุดนี้ไม่ import `app.js`, `index.html`, `vr-cinema.js` จึงจับการถอยหลังของ PR #43 ไม่ได้** ต้องตรวจด้วย ENV-07 |
 | `npm test --prefix n8n` | 253/254 ผ่าน | ข้อที่ล้ม: "the committed workflow files match a fresh build" สาเหตุคือไฟล์ `n8n/workflows/*.json` ใน repo เป็น CRLF (`core.autocrlf=true`) แต่ `build` สร้าง LF — **ตรวจแล้วว่าเนื้อหาเหมือนกันทุกไฟล์หลังแปลง CRLF→LF** จึงไม่ใช่ logic regression แนะนำเพิ่ม `.gitattributes` (`n8n/workflows/*.json text eol=lf`) แล้ว build/commit ใหม่ |
 | `npm test --prefix detection-relay` | 23 ผ่าน, 1 ล้ม | ไฟล์ที่ล้ม: `test/hud-proxy.test.mjs` รันแล้วไม่จบ — รอบแรกค้างราว 109 วินาที รอบที่สองค้างจนถูกตัดที่ 280 วินาที (subtest ที่เสร็จแล้วผ่าน 1 ข้อ) ยังไม่ได้สืบสาเหตุ |
 | ยังไม่ได้รัน | thingsboard, pytest (camera/model), firmware host tests, controller probe, static-inspection, supabase, accept.mjs | ต้องใช้ Docker/Python env/คอมไพเลอร์/credential |
@@ -103,6 +104,7 @@ IR sensor ─▶ ESP32 ──POST item-detected───┘  ├──POST /verd
 | P4 | **ไฟล์ private key ยังไม่ถูก ignore** | `dev-key.pem` (root) และ `pico-webapp/dev-key.pem` ขึ้นเป็น untracked และไม่ถูก ignore (ขึ้นต้น `BEGIN PRIVATE KEY`) | เพิ่มใน `.gitignore` และห้าม `git add .` (ENV-03) |
 | P5 | **Automatic admission ปิดอยู่** | ต้อง build ด้วย `-D CN360_BENCH_ADMISSION_ENABLED=1` จึงจะรับชิ้นงานอัตโนมัติ ซึ่งเอกสารกำหนดให้ใช้ได้เฉพาะ bench ที่ยืนยันแล้วว่าชิ้นงานถูกกัก/ถูก reject ทัน | ใช้เฉพาะใน Phase 3–6 แบบมีคนคุมและมีปุ่มตัดไฟ (หัวข้อ Phase 3) |
 | P6 | **งบเวลาโมเดลเกินงบ** | ดู 2.1 | เป็นการตัดสินใจ D1 (หัวข้อ 7.2) ข้อมูลจาก Phase 3 และ Phase 6 ใช้ประกอบ |
+| P7 | **โค้ด HUD ถูก PR #43 ทับ** (พบ 2026-11-29) | บน `main` ณ `63cd129`: ก้านซ้ายขึ้น/ลงไม่ส่งคำสั่งสายพาน (`onConveyor` / `onStop` ไม่ถูกต่อ), ไม่มีตัวกัน servo ชนกับคำสั่งอื่น (`controllerActionBusy`), ไม่มีข้อความ `controlFeedback` และ `xrContextError`, ไม่มี `?fit=contain` / `?vr=1080`, ช่อง servo/mode URL กลับเป็น `type="url"` จนค่าเริ่มต้นแบบ relative (`/esp/servo`) ทำให้กดบันทึกฟอร์มไม่ได้, ไม่มีบรรทัด `#controller-input` ขณะที่ข้อความ help และ `docs/PICO_SETUP.md` ยังบอกให้ใช้ก้านซ้ายคุมสายพาน | merge PR #44 (คืน `app.js` / `index.html` เป็นของ `fb83cae`, เก็บงานย่อการ์ดของ #43, เปลี่ยน token เป็น `?v=7`) แล้ว merge `main` เข้า PR #40 (จำลองแล้วไม่ conflict) จากนั้นตรวจ ENV-07 ก่อน freeze baseline |
 
 ### 2.4 ฮาร์ดแวร์ที่ไม่ใช้แล้ว (ผู้ใช้แจ้งเมื่อ 2026-11-21)
 
@@ -222,12 +224,13 @@ IR sensor ─▶ ESP32 ──POST item-detected───┘  ├──POST /verd
 
 | ID | ทำอะไร | เกณฑ์ผ่าน | หลักฐาน |
 | --- | --- | --- | --- |
-| ENV-01 | บันทึก `git rev-parse HEAD`, `git status --short`, hash ของ export workflow n8n, revision/hash ของ weights, build flags ของ firmware, เวอร์ชัน Node/Python/Docker/n8n/Pico OS/เบราว์เซอร์ | บันทึกครบ และ tracked files ไม่มีการแก้ค้าง *หรือ* diff ที่ค้างถูกบันทึกเป็นส่วนของ baseline (ปัจจุบันค้าง: `main.cpp`, `platformio.ini`, `package-lock.json`) | `run-manifest.json` |
+| ENV-01 | บันทึก `git rev-parse HEAD`, `git status --short`, hash ของ export workflow n8n, revision/hash ของ weights, build flags ของ firmware, เวอร์ชัน Node/Python/Docker/n8n/Pico OS/เบราว์เซอร์ | บันทึกครบ และ tracked files ไม่มีการแก้ค้าง *หรือ* diff ที่ค้างถูกบันทึกเป็นส่วนของ baseline (ปัจจุบันค้างเฉพาะ `package-lock.json` ซึ่งเป็นผลของเครื่อง ไม่ใช่การแก้จริง; `main.cpp` และ `platformio.ini` commit แล้ว 2026-11-23) | `run-manifest.json` |
 | ENV-02 | กรอกแผน IP (4.3) แล้วทดสอบการเข้าถึงเป็นเมทริกซ์: จาก PC, จาก **ภายใน container n8n** (`docker exec`), และจากเบราว์เซอร์บน Pico ไปยังทุกบริการที่เกี่ยวข้อง | ทุกคู่ที่ต้องใช้ตอบ ไม่ใช้ชื่อ `.local` ไม่ใช้ `0.0.0.0` | ตารางผล |
 | ENV-03 | `git check-ignore -v` กับ `src/secrets.h`, `n8n/runtime.local.json`, `thingsboard/*.local.json`, `dev-key.pem`, `pico-webapp/dev-key.pem`; ตรวจ `git status` | ไฟล์ลับทั้งหมดถูก ignore; ไม่มี private key ปรากฏในรายการที่จะถูก `git add` | ผล `git status` |
 | ENV-04 | ตรวจเครื่องมือวัด: ถ่าย slow-mo 240 fps กับนาฬิกาจับเวลา ตรวจว่านับ 4.2 ms/เฟรมได้ | อ่านเวลาในวิดีโอได้ละเอียด ≤ 10 ms | คลิปทดสอบ |
 | ENV-05 | จับเวลา bring-up ตามหัวข้อ 5 จากเย็นสนิท 3 ครั้ง | ทุกบริการเขียวภายในเป้า (ข้อเสนอ ≤ 5 นาที) หรือบันทึกค่าจริงเป็น baseline | ตารางเวลา |
 | ENV-06 | บนเครือข่ายที่จะใช้ทดสอบและ demo (ดู D6) เปิด `https://cdn.jsdelivr.net/npm/aframe@1.5.0/dist/aframe-master.min.js` ใน PICO Browser แล้วเข้า VR cinema ครั้งแรกจากหน้า HUD HTTPS `:8443` | ไฟล์โหลดได้และเข้า VR cinema ได้ (ถ้าโหลดไม่ได้ HUD ต้องขึ้น `Could not start VR cinema: Could not load A-Frame from the CDN`) ถ้าเครือข่ายไม่มีอินเทอร์เน็ต ให้ฝัง A-Frame ไว้ใน `pico-webapp/` แล้วเปลี่ยน `AFRAME_SRC` ใน `js/vr-cinema.js` ก่อนเริ่ม HUD-04 | ภาพหน้าจอ + บันทึกเครือข่าย |
+| ENV-07 | ตรวจว่า HUD server เสิร์ฟโค้ดที่มี PR #44: ปิด HUD server ตัวเก่าที่ค้างอยู่ก่อน (`start-pico-vr.mjs` ใช้ server ที่รันค้างบน `:8443` ซ้ำ) แล้วใน checkout ที่ใช้รัน `git log --oneline -1` และ `grep -n "app.js?v=" pico-webapp/index.html`; บนแว่นเปิดหน้า HUD ดูข้อความใต้ปุ่ม servo และลองบันทึก Connection settings โดยไม่แก้ค่า | `index.html` อ้าง `app.js?v=7` หรือสูงกว่า; ข้อความใต้ปุ่ม servo มี `The left thumbstick controls the conveyor up/down and camera zoom left/right`; บันทึกฟอร์มได้ทั้งที่ servo URL เป็น `/esp/servo` ถ้าไม่ผ่านข้อใดข้อหนึ่ง = ยังเป็นโค้ดที่ PR #43 ทับ (P7) ห้ามเริ่ม HUD-04, HUD-05, MAN-xx | hash ของ checkout + ภาพหน้าจอ |
 
 ### Phase 1 — เทสต์อัตโนมัติ (REG)
 
@@ -237,7 +240,7 @@ IR sensor ─▶ ESP32 ──POST item-detected───┘  ├──POST /verd
 | --- | --- | --- |
 | REG-01 | `npm test --prefix n8n` | ผ่านทั้งหมด (วันนี้ล้ม 1 ข้อเรื่อง CRLF ดู 2.2 — แก้ก่อน) |
 | REG-02 | `npm test --prefix detection-relay` | ผ่านทั้งหมด (วันนี้ล้ม 1 ข้อ `hud-proxy.test.mjs` — สืบสาเหตุก่อน) |
-| REG-03 | `npm test --prefix pico-webapp` | ผ่านทั้งหมด (ล่าสุด 155/155 ณ 2026-11-24; 144/144 เมื่อ 2026-11-23; 100/100 เมื่อ 2026-11-21 ก่อนมีเทสต์ใหม่; ตัวเลขเปลี่ยนถ้าแก้ `tests/xr-modes.test.js`) |
+| REG-03 | `npm test --prefix pico-webapp` | ผ่านทั้งหมด แต่ผ่านแล้วไม่ได้แปลว่าโค้ด HUD ครบ (ชุดนี้ไม่ import `app.js`, `index.html`, `vr-cinema.js` ดู P7 และ ENV-07) (ล่าสุด 155/155 จำลองหลัง merge PR #44 เข้า PR #40 ณ 2026-11-29; 132/132 บน `main` และสาขา PR #44; 155/155 ณ 2026-11-24; 144/144 เมื่อ 2026-11-23; 100/100 เมื่อ 2026-11-21 ก่อนมีเทสต์ใหม่; ตัวเลขเปลี่ยนถ้าแก้ `tests/xr-modes.test.js`) |
 | REG-04 | `npm test --prefix thingsboard` | ผ่านทั้งหมด |
 | REG-05 | `python -m pytest` ใน `raspberry-pi-streaming` (ติดตั้ง `requirements-dev.txt`) และ `model-service` (`python -m pip install -e ".[test]"`) | ผ่านทั้งหมด |
 | REG-06 | `./360ControlUnit/test/host/run-host-tests.ps1`, `./360ControlUnit/test/host/build-adapter.ps1`, `./n8n/scripts/run-controller-probe.ps1` (exit 1 = เงื่อนไข timeout/stale-verdict ที่ต้องการไม่ผ่าน) | ผ่านทั้งหมด |
@@ -319,8 +322,8 @@ IR sensor ─▶ ESP32 ──POST item-detected───┘  ├──POST /verd
 | HUD-01 | เปิด `http://<PC-IP>:8080` บน Pico; เลือก Remote stream | เห็นภาพสดจาก camera node; ถอดกล้อง → ซ่อนภาพค้าง; เสียบ → กลับมาเอง | คลิป |
 | HUD-02 | ส่ง `POST :8081/detections` ตัวอย่างกล่องที่รู้พิกัด (ตัวอย่างใน README ของ relay) แล้วเทียบกล่องกับภาพต้นฉบับที่ขนาดจอต่างกัน (หมุน/ย่อ-ขยาย) | กล่องตรงตำแหน่งพิกเซลจริง; กล่องทั้งหมดแสดง **แม้ต่ำกว่า threshold**; กล่องล้างเมื่อส่ง `detections: []` | ภาพหน้าจอ |
 | HUD-03 | HUD ต่อ relay ช้ากว่า payload; เปิด HUD ทีหลัง; ส่งเฟรมสลับลำดับ (sequence เก่ามาทีหลัง) | ผู้เชื่อมต่อใหม่ไม่เห็นเฟรมเก่า; เฟรมเก่าไม่ทับเฟรมใหม่; session ใหม่ที่ sequence รีเซ็ตยังแสดงได้ | คลิป |
-| HUD-04 | ควบคุมจาก Pico (VR cinema ผ่าน `npm run serve:vr`, `https://<PC-IP>:8443/?xrdebug=1`): stick ซ้ายขึ้น/ลง = สายพาน, stick ขวา = servo, A = reject, B = pass, X = Manual, Y = Capture & inspect (ถ่ายรูปแล้วให้ AI ตรวจ), grip = sweep (ปุ่ม Auto ย้ายไปอยู่บนจอ 2D); ต้องมี Safety lead มองของจริง (4.6) | ทุกปุ่มทำงานตามตารางใน `pico-webapp/README.md`; ปุ่มที่ firmware ปฏิเสธ (เช่น servo ใน Auto) แสดงเหตุผลบน HUD; บันทึกดัชนีปุ่มจริงด้วย `?xrdebug=1` | คลิป |
-| HUD-05 | ถอดการเชื่อมต่อของ Pico (ปิด Wi-Fi แว่น) ขณะดัน stick ค้างให้สายพานเดิน (ต้องมี Safety lead มองของจริงและมือบนสวิตช์ตัดไฟ) | สายพานหยุดภายใน ~0.5 วินาทีหลังคำสั่งสุดท้าย | คลิป 240 fps |
+| HUD-04 | (ต้องผ่าน ENV-07 ก่อน) ควบคุมจาก Pico (VR cinema ผ่าน `npm run serve:vr`, `https://<PC-IP>:8443/?xrdebug=1`): stick ซ้ายขึ้น/ลง = สายพาน, stick ขวา = servo, A = reject, B = pass, X = Manual, Y = Capture & inspect (ถ่ายรูปแล้วให้ AI ตรวจ), grip = sweep (ปุ่ม Auto ย้ายไปอยู่บนจอ 2D); ต้องมี Safety lead มองของจริง (4.6) | ทุกปุ่มทำงานตามตารางใน `pico-webapp/README.md`; ปุ่มที่ firmware ปฏิเสธ (เช่น servo ใน Auto) แสดงเหตุผลบน HUD; บันทึกดัชนีปุ่มจริงด้วย `?xrdebug=1` | คลิป |
+| HUD-05 | (ต้องผ่าน ENV-07 ก่อน) ถอดการเชื่อมต่อของ Pico (ปิด Wi-Fi แว่น) ขณะดัน stick ค้างให้สายพานเดิน (ต้องมี Safety lead มองของจริงและมือบนสวิตช์ตัดไฟ) | สายพานหยุดภายใน ~0.5 วินาทีหลังคำสั่งสุดท้าย | คลิป 240 fps |
 | HUD-06 | ส่ง prompt จาก HUD ผ่าน n8n จริง (CORS ของ n8n) | ส่งผ่าน; หมดเวลา 8 วินาทีถ้า n8n ล่ม และ UI ไม่ค้าง | คลิป |
 | HUD-07 | ตรวจ Verdict ด้วยมือจาก HUD ขณะไม่มี item active | HUD ไม่ส่งคำสั่ง (อ่าน `/status` ต้องเป็น `awaiting_verdict`) หรือ firmware ตอบ ignored และ HUD แสดงเหตุผล | คลิป |
 | HUD-08 | ปุ่ม **Capture & inspect** บนจอ 2D: กด 1 ครั้งขณะ n8n workflow active และ HUD server ตั้ง `--n8n-origin` ถูก | บรรทัดผลของปุ่มขึ้น `Captured · AI says …` (หรือ review/error ตามจริง) และระบุว่าไม่มีคำสั่งไปที่เครื่อง; กล่องและข้อความสรุปขึ้นบน HUD; n8n มี execution ใหม่ 1 ครั้งที่ไม่ผูก item; `/status` ของ ESP32 ไม่เปลี่ยน | คลิป + execution + `/status` |
@@ -329,6 +332,8 @@ IR sensor ─▶ ESP32 ──POST item-detected───┘  ├──POST /verd
 | HUD-11 | ผลล้มเหลวที่มาทาง relay: ส่ง `POST :8081/detections` ที่ `reason` เป็น `model_timeout`, `frame_capture_failed` และอีกชุดที่ `status` เป็น `error` | ข้อความสรุปเป็น `AI unavailable · <reason>` ไม่ใช่ "AI reports no detections"; ไฟสถานะ AI สีแดง; ข้อความค้างเกิน `detectionTtlMs` จนมีผลใหม่; ผล `no_defect_detected`, `defect_detected`, `manual_review_required` ยังแสดงและหมดอายุตามเดิม | ภาพหน้าจอ + คลิป |
 | HUD-12 | `/n8n/inspect-now` ของ HUD server: ส่ง GET, ส่ง POST แบบ form หรือ `text/plain`, ส่ง body ที่มี `controller_session`/`item_id`, ยิงสองคำขอพร้อมกัน | 405 / 415 / n8n ได้รับเฉพาะ `{}` ไม่มี identity / คำขอที่สองได้ 429 | `curl` + log ของ n8n |
 | HUD-13 | เข้า/ออก VR cinema 5 รอบจากหน้า HUD HTTPS `:8443` บนเครือข่ายที่มีอินเทอร์เน็ต (ENV-06): กดปุ่ม **VR cinema**, รอ A-Frame โหลด, ดูการ์ดและ legend, ออกจาก session, ตรวจว่า HUD กลับเป็น 2D แล้วเข้าซ้ำ; รอบสุดท้าย (ไม่บังคับ): ล้างแคช PICO Browser, รีโหลดหน้า HUD, ตัดอินเทอร์เน็ตของแว่น แล้วกด VR cinema | เข้าได้ทุกรอบ ไม่ค้าง; การ์ดแสดงภาพกล้องพร้อมกล่อง ข้อความสรุป และ legend `Capture · Y`, `Manual · X`, `Sweep · Grip`, `Reject · A   Pass · B`; หลังออก HUD กลับเป็น 2D ปุ่ม **Capture & inspect** และช่อง prompt ยังใช้ได้ ไม่มี session ค้างหรือปุ่มโหมดค้างสถานะ; เมื่อไม่มีอินเทอร์เน็ตและ A-Frame ยังไม่ถูกโหลด ขึ้น `Could not start VR cinema: Could not load A-Frame from the CDN…` แทนการค้างเงียบ | คลิป + ภาพหน้าจอ |
+| HUD-14 | ขนาดการ์ดใน VR cinema (PR #43 ย่อเหลือ 0.7 เท่า ปรับได้ด้วย `?vrscale=` ช่วง 0.3–1.2): เข้า VR cinema ด้วยค่าเริ่มต้น แล้วลอง `?vrscale=0.6`, `?vrscale=1.0` และค่าผิด `?vrscale=5`; มองการ์ดนิ่งๆ 30 วินาทีต่อค่า | การ์ดอยู่ในสายตาโดยไม่ต้องหันหัว อ่านข้อความสรุป pill สถานะ และ legend ได้; ไม่มีชั้นกะพริบ (z-fighting) ระหว่างภาพกล้อง กรอบ และตัวหนังสือ; ค่านอกช่วงใช้ 0.7; บันทึกค่าที่ทีมเลือกใช้จริง | ภาพจากแว่น + ค่าที่เลือก |
+| HUD-15 | (ต้องผ่าน ENV-07 ก่อน) เปิด `https://<PC-IP>:8443/?xrdebug=1` เข้า VR cinema แล้วกด A, B, X, Y, grip ทีละปุ่ม | บรรทัด `Input: <มือ> <ปุ่ม> [index] -> <action>` ขึ้นบนการ์ด VR ใต้บรรทัดสถานะ servo ไม่ทับ legend และไม่เขียนทับข้อความตอบกลับของ servo; หลังออก VR บรรทัดเดียวกันอยู่ที่ `#controller-input` บนจอ 2D | คลิป |
 
 #### 2F. ข้อมูลและการเฝ้าดู (DAT)
 

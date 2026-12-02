@@ -17,7 +17,7 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPhoneCamera } from "./phone-camera.mjs";
-import { attachWebRtcSignaling } from "./webrtc-signal.mjs";
+import { createWebRtcSignaling } from "./webrtc-signal.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -185,13 +185,14 @@ function proxyToControlUnit(req, res, target, pathname, search) {
   req.pipe(proxyReq);
 }
 
-export function createHandler({ root, controlUnit, phoneCamera, phoneCaBytes }) {
+export function createHandler({ root, controlUnit, phoneCamera, phoneCaBytes, webrtc }) {
   return (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.pathname === "/phone-camera-ca.cer" && phoneCaBytes && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "application/x-x509-ca-cert", "Content-Disposition": "attachment; filename=cn360-phone-camera-ca.cer", "Cache-Control": "no-store" });
       return res.end(phoneCaBytes);
     }
+    if (webrtc?.handleHttp(req, res, url)) return;
     if (phoneCamera?.handle(req, res, url.pathname)) return;
     if (url.pathname === "/esp" || url.pathname.startsWith("/esp/")) {
       return proxyToControlUnit(req, res, controlUnit, url.pathname, url.search);
@@ -277,14 +278,15 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.phoneCamera) options.phoneCamera = createPhoneCamera();
   if (options.phoneCa) options.phoneCaBytes = readFileSync(options.phoneCa);
-  const handler = createHandler(options);
+  const webrtc = createWebRtcSignaling();
+  const handler = createHandler({ ...options, webrtc });
   const addresses = lanAddresses();
   const started = [];
 
   if (options.httpPort > 0) {
     const server = createHttpServer(handler);
     attachDetectionRelay(server, options);
-    attachWebRtcSignaling(server);
+    webrtc.attach(server);
     await listen(server, options.httpPort, "HTTP");
     started.push(`HTTP  http://localhost:${options.httpPort}/`);
     for (const address of addresses) started.push(`      http://${address}:${options.httpPort}/`);
@@ -299,7 +301,7 @@ async function main() {
       key: readFileSync(options.key)
     }, handler);
     attachDetectionRelay(server, options);
-    attachWebRtcSignaling(server);
+    webrtc.attach(server);
     await listen(server, options.httpsPort, "HTTPS");
     started.push(`HTTPS https://localhost:${options.httpsPort}/`);
     for (const address of addresses) started.push(`      https://${address}:${options.httpsPort}/`);

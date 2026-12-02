@@ -2,7 +2,7 @@
 // One sender at a time, any number of receivers.  All on the same LAN so
 // STUN is enough; no TURN.  Attach to the same HTTP/HTTPS server that
 // serves the HUD — the upgrade path is /rtc.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const WS_MAGIC = "258EAFA5-E914-47DA-95CA-5AB4A11B7CE5";
 const OP_TEXT = 0x01;
@@ -107,13 +107,131 @@ class WsClient {
   }
 }
 
-export function attachWebRtcSignaling(server) {
+const HTTP_POLL_TIMEOUT_MS = 15000;
+const HTTP_CLIENT_TTL_MS = 30000;
+const MAX_HTTP_BODY_BYTES = 65536;
+
+class HttpPollClient {
+  constructor(id, onExpire) {
+    this.id = id;
+    this.queue = [];
+    this.waiter = null;
+    this.alive = true;
+    this.onExpire = onExpire;
+    this.ttlTimer = null;
+    this.touch();
+  }
+  touch() {
+    if (!this.alive) return;
+    if (this.ttlTimer) clearTimeout(this.ttlTimer);
+    this.ttlTimer = setTimeout(() => {
+      this.close();
+      this.onExpire?.(this);
+    }, HTTP_CLIENT_TTL_MS);
+  }
+  send(text) {
+    if (!this.alive) return;
+    this.queue.push(text);
+    this._flush();
+  }
+  poll(res) {
+    if (!this.alive) {
+      res.writeHead(410, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ messages: [] }));
+      return;
+    }
+    this.touch();
+    if (this.waiter) {
+      const prev = this.waiter;
+      this.waiter = null;
+      clearTimeout(prev.timer);
+      if (!prev.res.writableEnded) {
+        prev.res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        prev.res.end(JSON.stringify({ messages: [] }));
+      }
+    }
+    if (this.queue.length > 0) {
+      const messages = this.queue.splice(0);
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ messages }));
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (this.waiter?.res === res) {
+        this.waiter = null;
+        if (!res.writableEnded) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ messages: [] }));
+        }
+      }
+    }, HTTP_POLL_TIMEOUT_MS);
+    this.waiter = { res, timer };
+    res.on("close", () => {
+      if (this.waiter?.res === res) {
+        clearTimeout(this.waiter.timer);
+        this.waiter = null;
+      }
+    });
+  }
+  _flush() {
+    if (!this.waiter || this.queue.length === 0) return;
+    const { res, timer } = this.waiter;
+    this.waiter = null;
+    clearTimeout(timer);
+    const messages = this.queue.splice(0);
+    if (!res.writableEnded) {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ messages }));
+    }
+  }
+  close() {
+    if (!this.alive) return;
+    this.alive = false;
+    if (this.ttlTimer) { clearTimeout(this.ttlTimer); this.ttlTimer = null; }
+    if (this.waiter) {
+      const { res, timer } = this.waiter;
+      this.waiter = null;
+      clearTimeout(timer);
+      if (!res.writableEnded) {
+        res.writeHead(410, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ messages: [] }));
+      }
+    }
+  }
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > MAX_HTTP_BODY_BYTES) {
+        reject(new Error("Payload too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(data));
+}
+
+export function createWebRtcSignaling() {
   let sender = null;
   const receivers = new Set();
   const sockets = new Set();
+  const httpClients = new Map();
 
   function remove(client) {
     sockets.delete(client);
+    if (client.id) httpClients.delete(client.id);
     if (client === sender) {
       sender = null;
       for (const r of receivers) r.send(JSON.stringify({ type: "sender-left" }));
@@ -127,7 +245,11 @@ export function attachWebRtcSignaling(server) {
 
     if (msg.type === "join") {
       if (msg.role === "sender") {
-        if (sender && sender !== client) sender.close(4000);
+        if (sender && sender !== client) {
+          const old = sender;
+          remove(old);
+          old.close(4000);
+        }
         sender = client;
         for (const r of receivers) r.send(JSON.stringify({ type: "sender-ready" }));
         console.log("[rtc] sender joined");
@@ -147,37 +269,94 @@ export function attachWebRtcSignaling(server) {
     }
   }
 
-  function onUpgrade(req, socket, head) {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname !== "/rtc") return;
+  function handleHttp(req, res, url) {
+    if (!url.pathname.startsWith("/rtc/")) return false;
 
-    socket.on("error", () => socket.destroy());
-    const key = req.headers["sec-websocket-key"];
-    if (!key) { socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); return; }
-
-    socket.write(
-      "HTTP/1.1 101 Switching Protocols\r\n" +
-      "Upgrade: websocket\r\n" +
-      "Connection: Upgrade\r\n" +
-      `Sec-WebSocket-Accept: ${wsAcceptKey(key)}\r\n\r\n`
-    );
-
-    const client = new WsClient(socket, null);
-    sockets.add(client);
-    if (head.length) {
-      for (const text of client.feed(head)) handleMessage(client, text);
+    if (url.pathname === "/rtc/join" && req.method === "POST") {
+      const role = url.searchParams.get("role") === "sender" ? "sender" : "receiver";
+      const id = randomBytes(8).toString("hex");
+      const client = new HttpPollClient(id, (expired) => remove(expired));
+      httpClients.set(id, client);
+      handleMessage(client, JSON.stringify({ type: "join", role }));
+      sendJson(res, 200, { id });
+      return true;
     }
-    socket.on("data", (chunk) => {
-      for (const text of client.feed(chunk)) handleMessage(client, text);
-    });
-    socket.on("close", () => remove(client));
-    socket.on("error", () => remove(client));
+
+    const id = url.searchParams.get("id") ?? "";
+    const client = httpClients.get(id);
+
+    if (url.pathname === "/rtc/poll" && req.method === "GET") {
+      if (!client) { sendJson(res, 410, { messages: [] }); return true; }
+      client.poll(res);
+      return true;
+    }
+
+    if (url.pathname === "/rtc/send" && req.method === "POST") {
+      if (!client) { sendJson(res, 410, { ok: false }); return true; }
+      client.touch();
+      readJsonBody(req).then((body) => {
+        handleMessage(client, body);
+        sendJson(res, 200, { ok: true });
+      }).catch(() => {
+        if (!res.headersSent) sendJson(res, 400, { ok: false });
+      });
+      return true;
+    }
+
+    if (url.pathname === "/rtc/leave" && req.method === "POST") {
+      if (client) {
+        remove(client);
+        client.close();
+      }
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    sendJson(res, 405, { error: "method not allowed" });
+    return true;
   }
 
-  server.on("upgrade", onUpgrade);
-  return () => {
-    server.off("upgrade", onUpgrade);
-    for (const c of sockets) c.close();
-    sockets.clear();
-  };
+  function attach(server) {
+    function onUpgrade(req, socket, head) {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname !== "/rtc") return;
+
+      socket.on("error", () => socket.destroy());
+      const key = req.headers["sec-websocket-key"];
+      if (!key) { socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); return; }
+
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\n" +
+        "Upgrade: websocket\r\n" +
+        "Connection: Upgrade\r\n" +
+        `Sec-WebSocket-Accept: ${wsAcceptKey(key)}\r\n\r\n`
+      );
+
+      const client = new WsClient(socket, null);
+      sockets.add(client);
+      if (head.length) {
+        for (const text of client.feed(head)) handleMessage(client, text);
+      }
+      socket.on("data", (chunk) => {
+        for (const text of client.feed(chunk)) handleMessage(client, text);
+      });
+      socket.on("close", () => remove(client));
+      socket.on("error", () => remove(client));
+    }
+
+    server.on("upgrade", onUpgrade);
+    return () => {
+      server.off("upgrade", onUpgrade);
+      for (const c of sockets) c.close();
+      sockets.clear();
+      for (const c of httpClients.values()) c.close();
+      httpClients.clear();
+    };
+  }
+
+  return { attach, handleHttp };
+}
+
+export function attachWebRtcSignaling(server) {
+  return createWebRtcSignaling().attach(server);
 }

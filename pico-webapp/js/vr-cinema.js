@@ -1,3 +1,4 @@
+import { createVrInspectionPanel } from "./inspection-result-vr.js";
 // VR cinema mode: an immersive-vr session showing the annotated camera
 // feed on a floating screen, built with A-Frame (loaded lazily from a CDN
 // on first use) instead of hand-rolled WebGL. A-Frame owns the WebXR
@@ -31,7 +32,7 @@ const Z_SCREEN = 0.02;  // live camera canvas
 const Z_SMALL = 0.03;   // pills, summary bar, shortcut chips
 const Z_TEXT = 0.04;    // every text label and status dot
 
-// The whole HUD card is authored at 2.8 m x 2.44 m, 2.4 m in front of the
+// The whole HUD card is authored at 2.8 m x 2.7 m, 2.4 m in front of the
 // viewer (~60 deg wide x ~54 deg tall). That fills the lens edge to edge on a
 // Pico 4, so it is shrunk about its own centre to roughly the footprint of
 // the flat 2D HUD page. Override per session for tuning on the headset with
@@ -254,7 +255,7 @@ export async function startVrCinema({ compositeCanvasId, onEnd, onFrame } = {}) 
 
   // --- Card ---------------------------------------------------------------
   const CARD_W = 2.8;
-  const CARD_H = 2.44;
+  const CARD_H = 2.7;
   const CARD_Y = CARD_CENTER_Y;
   const L = -1.2; // left text edge
 
@@ -316,25 +317,19 @@ export async function startVrCinema({ compositeCanvasId, onEnd, onFrame } = {}) 
   });
   screen.setAttribute("id", "vr-camera-screen");
 
-  // --- Summary bar (detections + zoom) ------------------------------------
-  const BAR_Y = 0.9; // bar spans 0.80-1.0 m, the camera frame starts at 1.01 m
-  panel(root, {
-    width: 2.46, height: 0.19, radius: 0.095, fill: "rgba(255,255,255,0.96)", stroke: THEME.line
-  }, { x: 0, y: BAR_Y, z: CARD_Z + Z_SMALL });
-  const hudSummary = label(root, "No recent detections", {
-    x: L + 0.02, y: BAR_Y, z: CARD_Z + Z_TEXT, width: 1.4, wrapCount: 46, color: THEME.ink
+  const inspectionPanel = createVrInspectionPanel(root, {
+    panel, label, backgroundZ: CARD_Z + Z_SMALL, textZ: CARD_Z + Z_TEXT
   });
+  const hudSummary = inspectionPanel.summary;
 
   const zoomStatus = label(root, "Phone camera zoom: waiting", {
-    x: 0, y: 0.745, z: CARD_Z + Z_TEXT, width: 2.3, wrapCount: 84, color: THEME.inkSoft, align: "center", anchor: "center"
+    x: 0, y: 0.54, z: CARD_Z + Z_TEXT, width: 2.3, wrapCount: 84, color: THEME.inkSoft, align: "center", anchor: "center"
   });
   const servoStatus = label(root, "", {
-    x: 0, y: 0.65, z: CARD_Z + Z_TEXT, width: 2.3, wrapCount: 84, color: THEME.blue, align: "center", anchor: "center"
+    x: 0, y: 0.44, z: CARD_Z + Z_TEXT, width: 2.3, wrapCount: 84, color: THEME.blue, align: "center", anchor: "center"
   });
-  // ?xrdebug readout (app.js -> setControllerInputText). Sits between the servo
-  // line above and the shortcut chips below, whose top edge is at 0.53 m.
   const controllerInput = label(root, "", {
-    x: 0, y: 0.57, z: CARD_Z + Z_TEXT, width: 2.3, wrapCount: 100, color: THEME.inkSoft, align: "center", anchor: "center"
+    x: 0, y: 0.34, z: CARD_Z + Z_TEXT, width: 2.3, wrapCount: 100, color: THEME.inkSoft, align: "center", anchor: "center"
   });
 
   // --- Controller legend (mirrors the HUD buttons) -------------------------
@@ -359,9 +354,9 @@ export async function startVrCinema({ compositeCanvasId, onEnd, onFrame } = {}) 
       radius: 0.065,
       fill: chip.primary ? THEME.navy : "rgba(255,255,255,0.96)",
       stroke: chip.primary ? THEME.navy : THEME.line
-    }, { x: cx, y: 0.46, z: CARD_Z + Z_SMALL });
+    }, { x: cx, y: 0.24, z: CARD_Z + Z_SMALL });
     label(root, chip.text, {
-      x: cx, y: 0.46, z: CARD_Z + Z_TEXT, width: w - 0.1, wrapCount: Math.max(14, chip.text.length + 2),
+      x: cx, y: 0.24, z: CARD_Z + Z_TEXT, width: w - 0.1, wrapCount: Math.max(14, chip.text.length + 2),
       color: chip.primary ? THEME.white : THEME.ink, align: "center", anchor: "center"
     });
   }
@@ -405,6 +400,7 @@ export async function startVrCinema({ compositeCanvasId, onEnd, onFrame } = {}) 
 
   return {
     session,
+    setInspectionResult(view) { inspectionPanel.render(view); },
     setSummaryText(text) {
       setText(hudSummary, truncate(text, 60));
     },

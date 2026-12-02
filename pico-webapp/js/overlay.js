@@ -130,6 +130,11 @@ export function parseDetectionPayload(rawPayload) {
     sessionId: frame.sessionId ?? payload.sessionId ?? null,
     sequence: asFiniteNumber(frame.sequence ?? payload.sequence),
     timestamp: payload.timestamp ?? null,
+    status: payload.status ?? null,
+    reason: payload.reason ?? null,
+    inspectedAt: payload.inspectedAt ?? null,
+    inspectionTarget: payload.inspectionTarget ?? null,
+    observational: typeof payload.observational === "boolean" ? payload.observational : null,
     ...(typeof payload.reviewRequired === "boolean" ? { reviewRequired: payload.reviewRequired,
       reviewReason: payload.reviewReason ?? null, modelSuggestion: payload.modelSuggestion ?? null } : {}),
     detections

@@ -323,7 +323,10 @@ const base = $('build-control-action').first().json;
 return [{ json: { ...base, hudPayload: buildHudPayload({
   decision: base.decision,
   frameContext: base.frameContext,
-  snapshotUrl: base.frameUrl
+  snapshotUrl: base.frameUrl,
+  inspectedAt: base.decidedAt,
+  inspectionTarget: base.inspectionTarget,
+  observational: base.itemContext === null
 }) } }];
 `;
 

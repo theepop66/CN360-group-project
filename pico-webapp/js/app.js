@@ -1,12 +1,12 @@
 import { getContainedImageRect, getCoveredImageRect, mapBoxToDisplay, parseDetectionPayload } from "./overlay.js";
 import { cameraConfig } from "./camera-config.js";
 import { createPhoneCameraControls } from "./phone-camera-controls.js";
-import { createDetectionOrderTracker } from "./detection-order.js";
+import { createInspectionResultState } from "./inspection-result.js";
 import { sendPrompt } from "./prompt.js";
 import { parseCameraMessage } from "./camera-message.js";
 import { VIEW_MODES, xrContextError, isImmersiveArSupported, isImmersiveVrSupported } from "./xr-modes.js";
 import { startArPassthrough } from "./ar-passthrough.js";
-import { startVrCinema } from "./vr-cinema.js?v=7";
+import { startVrCinema } from "./vr-cinema.js?v=inspection-result-1";
 import { installXrEmulatorIfRequested } from "./dev-xr-emulator.js";
 import { setMode, setServoAngle, runSweep, sendVerdict } from "./servo.js";
 import { createConveyorSender } from "./conveyor.js";
@@ -35,6 +35,14 @@ const elements = {
   streamStatus: document.querySelector("#stream-status"),
   socketStatus: document.querySelector("#socket-status"),
   summary: document.querySelector("#detection-summary"),
+  resultPanel: document.querySelector("#inspection-result"),
+  resultBadge: document.querySelector("#inspection-badge"),
+  resultHistory: document.querySelector("#inspection-history"),
+  resultTime: document.querySelector("#inspection-time"),
+  resultAge: document.querySelector("#inspection-age"),
+  resultReason: document.querySelector("#inspection-reason"),
+  resultScope: document.querySelector("#inspection-scope"),
+  resultDetails: document.querySelector("#inspection-details"),
   promptForm: document.querySelector("#prompt-form"),
   promptInput: document.querySelector("#prompt-input"),
   promptSubmit: document.querySelector("#prompt-submit"),
@@ -82,7 +90,8 @@ let healthRequestController = null;
 let healthPollGeneration = 0;
 let staleTimer = null;
 let latestResult = null;
-const detectionOrder = createDetectionOrderTracker();
+const inspectionResult = createInspectionResultState({ ttlMs: config.detectionTtlMs });
+let lastResultRenderAt = 0;
 let cameraHealthState = null;
 let awaitingFreshFrame = true;
 let connectionGeneration = 0;
@@ -170,6 +179,7 @@ function setStatus(element, text, state = "idle") {
 // Push the current HUD state into a freshly started VR scene.
 function syncXrHud() {
   if (!activeXrController) return;
+  activeXrController.setInspectionResult?.(inspectionResult.view());
   activeXrController.setSummaryText?.(elements.summary.textContent);
   activeXrController.setServoStatusText?.(elements.servoFeedback.textContent);
   activeXrController.setControllerInputText?.(elements.controllerInput?.textContent ?? "");
@@ -485,7 +495,8 @@ function applyRemoteCameraSource(command) {
     healthUrl: command.healthUrl
   };
   populateSettings();
-  detectionOrder.reset();
+  inspectionResult.resetContext(config.cameraSource);
+  inspectionResult.setCameraSession(command.sessionId);
   clearDetections();
   connectCamera();
 }
@@ -643,6 +654,7 @@ async function pollCameraHealth(generation) {
 
     const health = await response.json();
     if (generation !== healthPollGeneration) return;
+    if (inspectionResult.setCameraSession(health.camera?.sessionId)) clearDetections();
     const recovered = cameraHealthState === false;
     cameraHealthState = health.status === "ok";
 
@@ -694,6 +706,7 @@ function connectWebSocket() {
   window.clearTimeout(reconnectTimer);
   connectionGeneration += 1;
   const generation = connectionGeneration;
+  clearDetections('Connecting to AI data; waiting for a new result');
 
   if (socket) {
     socket.onclose = null;
@@ -749,17 +762,14 @@ function connectWebSocket() {
 
       const parsed = parseDetectionPayload(payload);
       if (!parsed) return;
-      if (!detectionOrder.accept(parsed)) {
-        console.info("Ignored an out-of-order detection result.");
+      if (!inspectionResult.accept(parsed)) {
+        console.info("Ignored an out-of-order or previous-context detection result.");
         return;
       }
 
       latestResult = parsed;
-      const count = parsed.detections.length;
-      const eventTime = parsed.timestamp ? new Date(parsed.timestamp) : new Date();
-      setSummary(parsed.reviewRequired ? "Human review required · controller reject · model suggestion: " + (parsed.modelSuggestion ?? "unavailable") : count === 0
-        ? "AI reports no detections"
-        : `${count} detection${count === 1 ? "" : "s"} · ${eventTime.toLocaleTimeString()}`);
+      setSummary(inspectionResult.view().detectionsText);
+      renderInspectionResult();
       setStatus(elements.socketStatus, "AI data: receiving", "ok");
 
       if (cameraMessage?.kind === "frame" && config.cameraSource === "remote") {
@@ -776,18 +786,21 @@ function connectWebSocket() {
       }, config.detectionTtlMs);
     } catch (error) {
       console.warn("Ignored invalid detection message:", error);
+      clearDetections("Invalid AI message; waiting for a valid result");
       setStatus(elements.socketStatus, "AI data: invalid message", "error");
     }
   });
 
   socket.addEventListener("error", () => {
     if (generation === connectionGeneration) {
+      clearDetections("AI connection lost");
       setStatus(elements.socketStatus, "AI data: connection error", "error");
     }
   });
 
   socket.addEventListener("close", () => {
     if (generation !== connectionGeneration) return;
+    clearDetections("AI connection lost");
     setStatus(elements.socketStatus, "AI data: reconnecting", "busy");
     scheduleReconnect(generation);
   });
@@ -805,9 +818,25 @@ function setSummary(text) {
   activeXrController?.setSummaryText?.(text);
 }
 
-function clearDetections() {
+function renderInspectionResult() {
+  const view = inspectionResult.view();
+  const fields = [[elements.resultBadge, view.badge], [elements.resultHistory, view.historyText],
+    [elements.resultTime, view.timeText], [elements.resultAge, [view.ageText, view.freshnessText].filter(Boolean).join(' - ')],
+    [elements.resultReason, view.reasonText], [elements.resultScope, view.scopeText],
+    [elements.resultDetails, [view.dateText, view.reasonCode, view.backendText, view.frameText, view.suggestionText].filter(Boolean).join(' | ')]];
+  for (const [element, text] of fields) {
+    if (element.textContent !== text) element.textContent = text;
+  }
+  elements.resultPanel.dataset.tone = view.tone;
+  elements.resultTime.dateTime = view.dateTime;
+  activeXrController?.setInspectionResult?.(view);
+}
+
+function clearDetections(reason) {
   latestResult = null;
-  setSummary("No recent detections");
+  inspectionResult.invalidate(reason);
+  setSummary(inspectionResult.view().detectionsText);
+  renderInspectionResult();
   drawDetections();
 }
 
@@ -871,6 +900,11 @@ const VR_CANVAS_WIDTH = highDetailVr ? 1920 : 1280;
 const VR_CANVAS_HEIGHT = highDetailVr ? 1080 : 720;
 
 function compositeVrFrame() {
+  // DOM intervals may pause in WebXR. Refresh age/freshness from the XR loop.
+  if (Date.now() - lastResultRenderAt >= 1000) {
+    renderInspectionResult();
+    lastResultRenderAt = Date.now();
+  }
   const context = elements.vrCompositeCanvas.getContext("2d");
   const media = activeMediaElement();
   const mediaDimensions = activeMediaDimensions();
@@ -1101,6 +1135,8 @@ elements.promptForm.addEventListener("submit", async (event) => {
       prompt,
       timeoutMs: config.promptTimeoutMs
     });
+    inspectionResult.setTarget(prompt);
+    clearDetections();
 
     elements.promptFeedback.className = "feedback feedback--ok";
     elements.promptFeedback.textContent = `Detection target updated to “${prompt}”.`;
@@ -1330,6 +1366,8 @@ elements.settingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const previousCameraSource = config.cameraSource;
   const previousWebsocketUrl = config.websocketUrl;
+  const previousStreamUrl = config.streamUrl;
+  const previousHealthUrl = config.healthUrl;
   config = {
     ...config,
     cameraSource: ["remote", "webrtc"].includes(elements.cameraSource.value) ? elements.cameraSource.value : "local",
@@ -1343,8 +1381,9 @@ elements.settingsForm.addEventListener("submit", (event) => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   if (
     config.cameraSource !== previousCameraSource ||
-    config.websocketUrl !== previousWebsocketUrl
-  ) detectionOrder.reset();
+    config.websocketUrl !== previousWebsocketUrl ||
+    config.streamUrl !== previousStreamUrl || config.healthUrl !== previousHealthUrl
+  ) inspectionResult.resetContext(config.cameraSource);
   clearDetections();
   connectCamera();
   connectWebSocket();
@@ -1354,7 +1393,7 @@ elements.resetSettings.addEventListener("click", () => {
   localStorage.removeItem(STORAGE_KEY);
   config = loadConfig();
   populateSettings();
-  detectionOrder.reset();
+  inspectionResult.resetContext(config.cameraSource);
   clearDetections();
   connectCamera();
   connectWebSocket();
@@ -1399,7 +1438,10 @@ if ("ResizeObserver" in window) {
   window.addEventListener("resize", drawDetections);
 }
 
+const resultAgeTimer = window.setInterval(renderInspectionResult, 1000);
+
 window.addEventListener("pagehide", () => {
+  window.clearInterval(resultAgeTimer);
   window.clearInterval(cameraControlTimer);
   phoneCameraControls.stop();
   elements.phoneControlCode.value = "";

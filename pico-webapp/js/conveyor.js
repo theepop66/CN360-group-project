@@ -72,6 +72,7 @@ export function createConveyorSender({ servoUrl, fetchImpl = fetch, onError = ()
       }
       lease = result.lease;
       if (sentDirection === 0 && result.accepted === true) needsNeutral = false;
+      else if (sentDirection !== 0 && result.accepted !== true) needsNeutral = true;
     } catch (error) {
       needsNeutral = true;
       session = null;

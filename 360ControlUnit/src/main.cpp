@@ -33,9 +33,9 @@ static uint32_t conveyorLeaseAt = 0;
 static const uint32_t conveyorLeaseMs = 400;
 
 // ---- Static network configuration (adjust to your LAN) ----
-IPAddress staticIp(172, 20, 10, 5);
-IPAddress gateway(172, 20, 10, 1);
-IPAddress subnet(255, 255, 255, 240);
+IPAddress staticIp(10, 36, 202, 50);
+IPAddress gateway(10, 36, 202, 77);
+IPAddress subnet(255, 255, 255, 0);
 IPAddress dns(8, 8, 8, 8);
 
 const uint32_t WIFI_RETRY_INTERVAL_MS = 5000;
@@ -444,6 +444,7 @@ void setup() {
 
   notifySender.begin();
   WiFi.mode(WIFI_STA);  // Enable RF entropy before generating this boot's token.
+  WiFi.setSleep(false); // Prevent DTIM modem-sleep spikes (>250 ms) on conveyor leases.
   char session[33];
   snprintf(session, sizeof(session), "%08lx%08lx%08lx%08lx",
            static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()),

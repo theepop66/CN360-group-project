@@ -985,3 +985,36 @@ footer {
     grid-template-columns: 1fr;
   }
 }
+
+/* Inspection decisions are separate from connection health and transient boxes. */
+.inspection-result {
+  margin: 0 14px 14px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 16px; padding: 12px 14px; border: 1px solid #cad8e8; border-radius: 10px;
+  background: #f7faff; color: #14284b; text-align: left;
+}
+.inspection-result__headline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.inspection-result__badge { display: inline-block; min-width: 86px; padding: 6px 12px; border-radius: 6px;
+  background: #e5ebf2; color: #40516b; font-size: 1rem; font-weight: 800; text-align: center; letter-spacing: .04em; }
+.inspection-result[data-tone="pass"] .inspection-result__badge { background: #d9f5e7; color: #146542; }
+.inspection-result[data-tone="reject"] .inspection-result__badge { background: #ffe1e7; color: #a91e37; }
+.inspection-result[data-tone="error"] .inspection-result__badge { background: #ffedc2; color: #805000; }
+#inspection-time { align-self: center; font-variant-numeric: tabular-nums; }
+.inspection-result__age, .inspection-result__reason { grid-column: 1 / -1; margin: 0; }
+.inspection-result__age, .inspection-result__scope { color: #4d607b; font-size: .8rem; }
+.inspection-result__reason { font-size: .94rem; font-weight: 600; overflow-wrap: anywhere; }
+.inspection-result__details { font-size: .75rem; overflow-wrap: anywhere; }
+.inspection-result__details summary { cursor: pointer; text-align: right; }
+.inspection-result__details[open] { grid-column: 1 / -1; }
+#inspection-details { display: block; margin-top: 7px; color: #4d607b; }
+@media (max-width: 640px) {
+  .inspection-result { grid-template-columns: 1fr; gap: 5px; padding: 9px 11px; }
+  .inspection-result__details summary { text-align: left; }
+}
+
+/* Normal 2D flows below the image; only immersive DOM overlays float it. */
+.app-shell:fullscreen .inspection-result,
+.app-shell:-webkit-full-screen .inspection-result,
+.xr-ar-active .inspection-result {
+  position: fixed; top: max(112px, env(safe-area-inset-top)); left: 14px; right: 14px;
+  z-index: 9; margin: 0; max-width: 760px;
+}

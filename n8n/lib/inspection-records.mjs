@@ -178,7 +178,7 @@ export function buildSystemLogRow({
   };
 }
 
-export function buildHudPayload({ decision, frameContext, snapshotUrl } = {}) {
+export function buildHudPayload({ decision, frameContext, snapshotUrl, inspectedAt, inspectionTarget, observational } = {}) {
   const frame = readFrameContext(frameContext);
   const verdict = decision.verdict ?? VERDICT.REJECT;
 
@@ -190,6 +190,9 @@ export function buildHudPayload({ decision, frameContext, snapshotUrl } = {}) {
     ...(decision.reviewRequired !== undefined ? { reviewRequired: decision.reviewRequired,
       reviewReason: decision.reviewReason, modelSuggestion: decision.modelVerdict, policyId: decision.policyId } : {}),
     timestamp: frameContext?.capturedAt ?? null,
+    ...(typeof inspectedAt === "string" ? { inspectedAt } : {}),
+    ...(typeof inspectionTarget === "string" ? { inspectionTarget } : {}),
+    ...(typeof observational === "boolean" ? { observational } : {}),
     frame: {
       // The HUD's parser reads frame.id first and uses it to order and
       // de-duplicate frames, so it is composed from the Frame Context the Pi

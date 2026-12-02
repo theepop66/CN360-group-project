@@ -7,7 +7,7 @@
     <title>VisionQC</title>
     <link rel="stylesheet" href="./styles.css" />
     <script src="./config.js"></script>
-    <script type="module" src="./js/app.js?v=7"></script>
+    <script type="module" src="./js/app.js?v=inspection-result-1"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -69,6 +69,18 @@
             </div>
           </div>
         </div>
+
+        <section id="inspection-result" class="inspection-result" data-tone="waiting" aria-label="AI inspection result">
+          <div class="inspection-result__headline">
+            <span id="inspection-badge" class="inspection-result__badge" role="status" aria-live="polite">WAITING</span>
+            <span id="inspection-history">No inspection yet</span>
+          </div>
+          <time id="inspection-time">No inspection received</time>
+          <span id="inspection-age" class="inspection-result__age">Waiting for the first inspection</span>
+          <p id="inspection-reason" class="inspection-result__reason">Waiting for an AI inspection result</p>
+          <span id="inspection-scope" class="inspection-result__scope">AI inspection result</span>
+          <details class="inspection-result__details"><summary>Result details</summary><span id="inspection-details"></span></details>
+        </section>
       </section>
 
       <section class="control-grid">

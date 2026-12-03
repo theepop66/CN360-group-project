@@ -1,4 +1,5 @@
 import { createVrInspectionPanel } from "./inspection-result-vr.js";
+import { describeXrStartError } from "./xr-modes.js";
 // VR cinema mode: an immersive-vr session showing the annotated camera
 // feed on a floating screen, built with A-Frame (loaded lazily from a CDN
 // on first use) instead of hand-rolled WebGL. A-Frame owns the WebXR
@@ -9,7 +10,7 @@ import { createVrInspectionPanel } from "./inspection-result-vr.js";
 // Look: light-blue "glass card" HUD (same palette as the AR overlay) —
 // gradient sky, a white card holding the title, status pills, the camera
 // screen, the detection summary bar and a controller-shortcut legend.
-const AFRAME_SRC = "https://cdn.jsdelivr.net/npm/aframe@1.5.0/dist/aframe-master.min.js";
+export const AFRAME_SRC = "https://cdn.jsdelivr.net/npm/aframe@1.5.0/dist/aframe-master.min.js";
 
 const THEME = Object.freeze({
   ink: "#14284b",
@@ -66,12 +67,118 @@ function loadAframe() {
     script.addEventListener("load", () => resolve(), { once: true });
     script.addEventListener(
       "error",
-      () => reject(new Error("Could not load A-Frame from the CDN. Is this device online?")),
+      () => {
+        // Forget the failed attempt so the next call can try the CDN again.
+        aframeLoadPromise = null;
+        script.remove();
+        reject(new Error("Could not load A-Frame from the CDN. Is this device online?"));
+      },
       { once: true }
     );
     document.head.appendChild(script);
   });
   return aframeLoadPromise;
+}
+
+// Download A-Frame ahead of the first VR cinema tap, so less time passes
+// between that tap and requestSession() (see enterVrWithRetry).
+export function preloadVrCinema() {
+  return loadAframe();
+}
+
+// requestSession() is only allowed while the tap that triggered it still
+// counts as a user gesture, and Chromium keeps that for just a few seconds.
+// Loading A-Frame and building the scene can outlast it, and the browser can
+// also refuse for other reasons (another session still open, permission).
+// A-Frame reports all of them as "Failed to enter VR mode (`requestSession`)".
+// So keep the scene, show the browser's real error, and offer one more tap:
+// entering from inside that tap's own handler has a fresh gesture.
+function enterVrWithRetry(scene) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let prompt = null;
+
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      prompt?.remove();
+      prompt = null;
+      scene.removeEventListener("enter-vr", onEntered);
+      callback(value);
+    };
+    // A-Frame's own "enter VR" button (vr-mode-ui) can also succeed.
+    const onEntered = () => finish(resolve);
+    scene.addEventListener("enter-vr", onEntered);
+
+    const attempt = () => {
+      let pending;
+      try {
+        pending = scene.enterVR();
+      } catch (error) {
+        pending = Promise.reject(error);
+      }
+      Promise.resolve(pending).then(() => finish(resolve), showPrompt);
+    };
+
+    function showPrompt(error) {
+      if (settled) return;
+      const { text: reason, hint } = describeXrStartError(error);
+      console.warn("VR cinema requestSession failed:", reason, error);
+
+      prompt?.remove();
+      prompt = document.createElement("div");
+      prompt.setAttribute("role", "dialog");
+      prompt.style.cssText = [
+        "position:fixed", "inset:0", "z-index:20", "display:flex",
+        "align-items:center", "justify-content:center",
+        "background:rgba(20,40,75,0.45)", "font-family:system-ui,sans-serif"
+      ].join(";");
+
+      const card = document.createElement("div");
+      card.style.cssText = [
+        "background:#fff", `color:${THEME.ink}`, "border-radius:16px",
+        "padding:24px 28px", "max-width:420px", "text-align:center",
+        "box-shadow:0 10px 30px rgba(28,58,107,0.3)"
+      ].join(";");
+
+      const title = document.createElement("p");
+      title.textContent = "VR cinema could not start";
+      title.style.cssText = "margin:0 0 8px;font-size:18px;font-weight:600";
+      // The exact browser error stays on screen so it can be read out or
+      // photographed: it is what tells the possible causes apart.
+      const detail = document.createElement("p");
+      detail.textContent = reason;
+      detail.style.cssText = `margin:0 0 8px;font-size:14px;font-family:monospace;color:${THEME.ink}`;
+      const advice = document.createElement("p");
+      advice.textContent = hint;
+      advice.hidden = !hint;
+      advice.style.cssText = `margin:0 0 18px;font-size:14px;color:${THEME.inkSoft}`;
+
+      const makeButton = (text, primary) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.style.cssText = [
+          "margin:0 6px", "padding:10px 22px", "border-radius:999px",
+          "font-size:16px", "cursor:pointer",
+          primary ? `background:${THEME.navy};color:#fff;border:none` : `background:#fff;color:${THEME.ink};border:1px solid ${THEME.line}`
+        ].join(";");
+        return button;
+      };
+      const enterButton = makeButton("Try again", true);
+      const cancelButton = makeButton("Cancel", false);
+      // Call enterVR() synchronously in the click handler: that is what
+      // makes this tap count as the user gesture requestSession() needs.
+      enterButton.addEventListener("click", attempt);
+      cancelButton.addEventListener("click", () => finish(reject, error));
+
+      card.append(title, detail, advice, enterButton, cancelButton);
+      prompt.appendChild(card);
+      document.body.appendChild(prompt);
+    }
+
+    attempt();
+  });
 }
 
 let currentOnFrame = null;
@@ -386,7 +493,7 @@ export async function startVrCinema({ compositeCanvasId, onEnd, onFrame } = {}) 
   });
 
   try {
-    await scene.enterVR();
+    await enterVrWithRetry(scene);
   } catch (error) {
     cleanUp();
     throw error;

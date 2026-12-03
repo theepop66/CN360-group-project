@@ -6,7 +6,8 @@ import {
   xrContextError,
   isSessionModeSupported,
   isImmersiveArSupported,
-  isImmersiveVrSupported
+  isImmersiveVrSupported,
+  describeXrStartError
 } from "../js/xr-modes.js";
 
 test("recognizes only the three declared view modes", () => {
@@ -49,4 +50,27 @@ test("forwards the session mode to navigator.xr.isSessionSupported", async () =>
 test("treats a rejected support check as unsupported instead of throwing", async () => {
   const xr = { isSessionSupported: async () => { throw new Error("boom"); } };
   assert.equal(await isSessionModeSupported("immersive-vr", xr), false);
+});
+
+test("describes the browser error that A-Frame wraps as the cause", () => {
+  const cause = new DOMException("There is already an active, immersive XRSession.", "InvalidStateError");
+  const wrapped = new Error("Failed to enter VR mode (`requestSession`)", { cause });
+  const described = describeXrStartError(wrapped);
+  assert.equal(described.name, "InvalidStateError");
+  assert.equal(described.text, "InvalidStateError: There is already an active, immersive XRSession.");
+  assert.match(described.hint, /Close the PICO browser/);
+});
+
+test("describes an unwrapped DOMException from a direct requestSession call", () => {
+  const described = describeXrStartError(new DOMException("The requested session requires user activation.", "SecurityError"));
+  assert.equal(described.text, "SecurityError: The requested session requires user activation.");
+  assert.match(described.hint, /Try again/);
+});
+
+test("keeps plain errors as their message with no hint", () => {
+  const described = describeXrStartError(new Error("Could not load A-Frame from the CDN. Is this device online?"));
+  assert.equal(described.name, "");
+  assert.equal(described.text, "Could not load A-Frame from the CDN. Is this device online?");
+  assert.equal(described.hint, "");
+  assert.equal(describeXrStartError(undefined).text, "unknown error");
 });

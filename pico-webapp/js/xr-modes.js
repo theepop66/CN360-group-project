@@ -36,3 +36,25 @@ export function isImmersiveArSupported(xr = globalThis.navigator?.xr) {
 export function isImmersiveVrSupported(xr = globalThis.navigator?.xr) {
   return isSessionModeSupported("immersive-vr", xr);
 }
+
+// What to do about each way the browser can refuse requestSession().
+const XR_START_HINTS = Object.freeze({
+  SecurityError: "The tap had expired before VR was requested. Tap Try again.",
+  InvalidStateError: "Another VR session is still open. Close the PICO browser completely (or restart the headset), then try again.",
+  NotAllowedError: "The browser blocked VR for this site. Reset this site's permissions in the PICO browser, reload and try again.",
+  NotSupportedError: "The headset rejected the VR settings this page asked for (floor-level tracking)."
+});
+
+// A-Frame reports every refused session as "Failed to enter VR mode
+// (`requestSession`)" and keeps the browser's real DOMException as `cause`.
+// Surface that one, since its name is what tells the causes apart.
+export function describeXrStartError(error) {
+  const cause = error?.cause ?? error;
+  const name = typeof cause?.name === "string" && cause.name !== "Error" ? cause.name : "";
+  const message = cause?.message || error?.message || "unknown error";
+  return {
+    name,
+    text: name ? `${name}: ${message}` : message,
+    hint: XR_START_HINTS[name] ?? ""
+  };
+}

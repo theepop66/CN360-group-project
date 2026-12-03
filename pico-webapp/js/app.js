@@ -4,9 +4,9 @@ import { createPhoneCameraControls } from "./phone-camera-controls.js";
 import { createInspectionResultState } from "./inspection-result.js";
 import { sendPrompt } from "./prompt.js";
 import { parseCameraMessage } from "./camera-message.js";
-import { VIEW_MODES, xrContextError, isImmersiveArSupported, isImmersiveVrSupported } from "./xr-modes.js";
+import { VIEW_MODES, xrContextError, isImmersiveArSupported, isImmersiveVrSupported, describeXrStartError } from "./xr-modes.js";
 import { startArPassthrough } from "./ar-passthrough.js";
-import { startVrCinema } from "./vr-cinema.js?v=inspection-result-1";
+import { preloadVrCinema, startVrCinema } from "./vr-cinema.js?v=vr-retry-1";
 import { installXrEmulatorIfRequested } from "./dev-xr-emulator.js";
 import { setMode, setServoAngle, runSweep, sendVerdict } from "./servo.js";
 import { createConveyorSender } from "./conveyor.js";
@@ -1083,7 +1083,7 @@ async function enterViewMode(targetMode) {
       setModeButtonsState(VIEW_MODES.AR);
     } catch (error) {
       console.warn("Could not start AR passthrough:", error);
-      setStatus(elements.streamStatus, `Could not start AR passthrough: ${error?.message || "unknown error"}`, "error");
+      setStatus(elements.streamStatus, `Could not start AR passthrough: ${describeXrStartError(error).text}`, "error");
     }
     return;
   }
@@ -1109,7 +1109,7 @@ async function enterViewMode(targetMode) {
       setModeButtonsState(VIEW_MODES.VR);
     } catch (error) {
       console.warn("Could not start VR cinema mode:", error);
-      setStatus(elements.streamStatus, `Could not start VR cinema: ${error?.message || "unknown error"}`, "error");
+      setStatus(elements.streamStatus, `Could not start VR cinema: ${describeXrStartError(error).text}`, "error");
     }
   }
 }
@@ -1119,6 +1119,12 @@ for (const button of elements.modeButtons) {
     void enterViewMode(button.dataset.mode);
   });
 }
+
+// Fetch A-Frame before the first VR cinema tap, so that tap still counts as
+// a user gesture by the time the session is requested.
+void isImmersiveVrSupported()
+  .then((supported) => (supported ? preloadVrCinema() : undefined))
+  .catch((error) => console.warn("Could not preload VR cinema:", error));
 
 elements.promptForm.addEventListener("submit", async (event) => {
   event.preventDefault();

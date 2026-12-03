@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VisionQC WebXR check</title>
+    <style>
+      body { margin: 0; padding: 32px; font: 20px/1.5 system-ui, sans-serif; background: #f4f8ff; color: #14284b; }
+      h1 { margin: 0 0 8px; font-size: 28px; }
+      button { margin: 8px 8px 8px 0; padding: 14px 24px; border: none; border-radius: 999px; background: #1c3a6b; color: #fff; font-size: 20px; }
+      pre { padding: 16px; border-radius: 12px; background: #fff; font-size: 18px; white-space: pre-wrap; word-break: break-word; }
+    </style>
+  </head>
+  <body>
+    <h1>WebXR check</h1>
+    <p>Tap each test once. VR opens for a moment and closes again by itself.</p>
+    <button id="test-basic" type="button">Test 1: basic VR</button>
+    <button id="test-cinema" type="button">Test 2: VR cinema settings</button>
+    <pre id="results">Checking this browser…</pre>
+
+    <!--
+      Stand-alone self-test for the PICO browser. It asks for an immersive-vr
+      session straight from a tap, without A-Frame or the HUD, so a failure
+      here points at the headset/browser rather than the VR cinema code.
+    -->
+    <script type="module">
+      import { describeXrStartError, isSessionModeSupported } from "./js/xr-modes.js";
+      import { AFRAME_SRC } from "./js/vr-cinema.js";
+
+      // A-Frame 1.5's default webxr settings, which VR cinema requests.
+      const VR_CINEMA_INIT = { requiredFeatures: ["local-floor"], optionalFeatures: ["bounded-floor"] };
+
+      const results = document.querySelector("#results");
+      const lines = [];
+      function report(line) {
+        lines.push(line);
+        results.textContent = lines.join("\n");
+      }
+
+      async function checkBrowser() {
+        report(`Page: ${location.origin}`);
+        report(`HTTPS secure context: ${window.isSecureContext ? "yes" : "NO"}`);
+        report(`Browser: ${navigator.userAgent}`);
+        report(`WebXR API: ${navigator.xr ? "yes" : "NO"}`);
+        report(`immersive-vr supported: ${(await isSessionModeSupported("immersive-vr")) ? "yes" : "NO"}`);
+        const startedAt = performance.now();
+        try {
+          const response = await fetch(AFRAME_SRC, { cache: "no-store" });
+          await response.arrayBuffer();
+          report(`A-Frame download: HTTP ${response.status} in ${Math.round(performance.now() - startedAt)} ms`);
+        } catch (error) {
+          report(`A-Frame download: FAILED (${error.message})`);
+        }
+      }
+
+      function runTest(label, init) {
+        if (!navigator.xr?.requestSession) {
+          report(`${label}: FAILED - WebXR is not available`);
+          return;
+        }
+        // requestSession() runs synchronously inside the tap handler, so
+        // the tap always counts as the user gesture it needs.
+        navigator.xr.requestSession("immersive-vr", init).then(
+          (session) => {
+            const features = session.enabledFeatures ? ` (features: ${[...session.enabledFeatures].join(", ")})` : "";
+            report(`${label}: OK${features}`);
+            session.end().catch(() => {});
+          },
+          (error) => report(`${label}: FAILED - ${describeXrStartError(error).text}`)
+        );
+      }
+
+      document.querySelector("#test-basic").addEventListener("click", () => runTest("Test 1 basic VR", {}));
+      document.querySelector("#test-cinema").addEventListener("click", () => runTest("Test 2 VR cinema settings", VR_CINEMA_INIT));
+      void checkBrowser();
+    </script>
+  </body>
+</html>

@@ -33,9 +33,9 @@ static uint32_t conveyorLeaseAt = 0;
 static const uint32_t conveyorLeaseMs = 400;
 
 // ---- Static network configuration (adjust to your LAN) ----
-IPAddress staticIp(10, 36, 202, 50);
-IPAddress gateway(10, 36, 202, 77);
-IPAddress subnet(255, 255, 255, 0);
+IPAddress staticIp(172, 20, 10, 5);
+IPAddress gateway(172, 20, 10, 1);
+IPAddress subnet(255, 255, 255, 240);
 IPAddress dns(8, 8, 8, 8);
 
 const uint32_t WIFI_RETRY_INTERVAL_MS = 5000;
@@ -453,7 +453,19 @@ void setup() {
   machine.init(millis(), machineConfig, session);
   machineMutex = xSemaphoreCreateMutex();
   notificationQueue = xQueueCreate(2, sizeof(Notification));
+#if ESP_IDF_VERSION_MAJOR >= 5
+  {
+    // IDF 5+ (Arduino core 3.x/4.x): the core already started the TWDT, so reconfigure it.
+    const esp_task_wdt_config_t wdtConfig = {
+        .timeout_ms = 5000,
+        .idle_core_mask = 0,
+        .trigger_panic = true,
+    };
+    if (esp_task_wdt_reconfigure(&wdtConfig) == ESP_ERR_INVALID_STATE) esp_task_wdt_init(&wdtConfig);
+  }
+#else
   esp_task_wdt_init(5, true);
+#endif
   if (!machineMutex || !notificationQueue ||
       xTaskCreatePinnedToCore(controlTask, "item-control", 6144, nullptr, 2, nullptr, 1) != pdPASS) {
     Serial.println("Control task unavailable; admission disabled.");

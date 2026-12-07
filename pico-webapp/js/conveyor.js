@@ -29,7 +29,7 @@ export function createConveyorSender({ servoUrl, fetchImpl = fetch, onError = ()
 
   async function request(url, options = {}) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 250);
+    const timeout = setTimeout(() => controller.abort(), 800); // 800 ms rides out hotspot Wi-Fi spikes; below the 1000 ms firmware lease
     try {
       const response = await fetchImpl(url, { ...options, signal: controller.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

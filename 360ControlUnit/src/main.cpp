@@ -30,7 +30,7 @@ static uint32_t conveyorStepAt = 0;
 static uint32_t conveyorSequence = 0;
 static uint32_t conveyorLease = 0;
 static uint32_t conveyorLeaseAt = 0;
-static const uint32_t conveyorLeaseMs = 400;
+static const uint32_t conveyorLeaseMs = 1000; // belt still auto-stops 500 ms after the last command (ControlUnitState)
 
 // ---- Static network configuration (adjust to your LAN) ----
 IPAddress staticIp(172, 20, 10, 5);

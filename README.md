@@ -165,7 +165,7 @@ See [`n8n/README.md`](./n8n/README.md) for import instructions, placeholders and
 | **3** | Progress report 3 | [📊 Slides](https://canva.link/20q62wippspnf5c) | 13/09/2026 |
 | **4** | Progress report 4 | [📊 Slides](https://canva.link/lnwc67bio9i9n3j) | 26/10/2026 |
 | **5** | Progress report 5 | [📊 Slides](https://canva.link/77dzm3v1boi370s) | 16/11/2026 |
-| **6** | Final |  [📄 Concept Paper]() · [📊 Slides]() | 08/12/2026 |
+| **6** | Final |  [📄 Guide Paper]() · [📊 Slides](https://canva.link/d0jn07rutlvtyid) | 08/12/2026 |
 ---
 
 ## 🚧 Status

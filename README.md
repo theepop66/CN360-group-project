@@ -8,11 +8,8 @@ An adaptive, vision-based quality inspection system that lets operators redefine
 
 | Clip | What it shows |
 | :--- | :--- |
-| [FILL: link] System overview | Conveyor → camera → n8n → AI → servo reject → ThingsBoard, running on the real line |
-| [FILL: link] Operator's view in VR | Live camera feed, AI bounding boxes, Pass/Reject verdict and controller status in the Pico 4 headset |
-| [FILL: link] Control unit test | Conveyor, servo and signal light driven by the ESP32 without the AI |
-
-[FILL: add 1–2 screenshots or a GIF of the HUD and the physical conveyor here]
+| (https://drive.google.com/file/d/1qqpyro7kuWWLdBdcy4iITzJzFRfL5UF8/view?usp=sharing) Operator's view in VR | Live camera feed, AI bounding boxes, Pass/Reject verdict and controller status in the Pico 4 headset |
+| (https://drive.google.com/file/d/1oI4-4dBzFjuFmEEx7u8oWVEu5jAkK9-9/view?usp=sharing) Control unit test | Conveyor, servo and signal light driven by the ESP32 without the AI |
 
 ## ✨ Key Features
 
@@ -44,15 +41,64 @@ Traditional AI-based QC systems require retraining whenever the target defect ch
 >                                                [ ThingsBoard dashboard ]
 > ```
 
-**Execution Flow:**
-1. **Raspberry Pi** streams live video to the Pico 4 Web HUD and captures a still frame, sending it to n8n on trigger (signal or timed interval).
-2. **n8n** receives the image, pulls the current text prompt (set from the HUD) and forwards both to LocateAnything.
-3. **NVIDIA LocateAnything** returns bounding box coordinates `(x1, y1, x2, y2)` of the detected defect.
-4. **n8n routing**:
-   * **Defect Found:** sends a verdict to the **ESP32** to trigger the reject mechanism.
-   * **UI Update:** pushes the bounding boxes to the **Pico 4 Web HUD** to draw a live overlay.
-   * **Monitoring:** records the result and sends it to **ThingsBoard**.
-5. **ESP32** drives the physical response (servo, relay, signal light) and reads the controller input.
+---
+
+## State Diagram
+        เปิดเครื่อง
+            │
+        ┌───▼───┐   X บน controller → POST /mode manual (ต้อง idle)   ┌────────┐
+        │ AUTO  │ ───────────────────────────────────────────────────► │ MANUAL │
+        │(ล็อก) │   (สายพาน/เซอร์โวไม่รับคำสั่ง)                         └───┬────┘
+        └───────┘                                                           │
+              ┌─────────────────────────────────────────────────────────────┤
+              │ ก้านซ้าย ↑/↓ → POST /conveyor                               │ Grip → POST /servo {sweep}
+              ▼                                                             ▼
+     ┌────────────────┐                                   ┌─────────────────────────────┐
+     │ สายพานเดิน ±1  │                                   │ SWEEP (ประมาณ 700 ms)       │
+     │ stepper 3 ms/  │                                   │ เซอร์โว 0°→90°  150 ms      │
+     │ half-step      │                                   │ ค้างไว้          400 ms      │
+     └───────┬────────┘                                   │ กลับ 0°          150 ms      │
+             │ ปล่อยก้าน หรือไม่มีคำสั่งใหม่ 500 ms        │ (ระหว่างนี้ปฏิเสธคำสั่งอื่น)  │
+             ▼                                            └──────────────┬──────────────┘
+     สายพานหยุด → ต้องคืนก้านที่กลาง                                      ▼
+     ก่อนจึงเดินใหม่ได้                                                 IDLE
+---
+
+## State Machine ##
+### State machine
+
+```text
+            item at station, held 30 ms (admission enabled)
+ IDLE ──────────────────────────────────────────────► AWAIT VERDICT
+  ▲                                                     │  notify n8n (item_detected)
+  │                                  pass ┌─────────────┤
+  │                                       ▼             │ reject or 3 s timeout
+  │                                  PASS SIGNAL        ▼
+  │                                  green LED 200 ms   mode = auto?
+  │                                       │             ├─ yes: REJECT SEQUENCE
+  │                                       │             │   servo 90° + red LED ~700 ms, then rest
+  └───────────────────────────────────────┴─────────────┴─ no:  ALERT HOLD (red LED 400 ms, no servo)
+```
+
+| Parameter | Default |
+| :--- | :---: |
+| Verdict window (`verdictTimeoutMs`) | 3000 ms |
+| IR debounce | 30 ms |
+| Servo rest / reject angle | 0° / 90° |
+| Reject sequence (out / hold / return) | 150 / 400 / 150 ms |
+| Pass signal (green LED) | 200 ms |
+| Alert hold (red LED, manual mode) | 400 ms |
+| Conveyor command expiry / lease | 500 ms / 1000 ms |
+| Stepper step interval | 3 ms (half-step) |
+---
+
+**Execution Flow**
+1. **Raspberry Pi** streams live video to the Pico 4 Web HUD and serves still frames on `/capture`.
+2. **n8n** is triggered manually from the HUD or on a schedule. It pulls a frame, adds the current text prompt and calls LocateAnything.
+3. **NVIDIA LocateAnything** returns bounding boxes `(x1, y1, x2, y2)`.
+4. **n8n** decides Pass/Reject from Defect Coverage, pushes the boxes and verdict to the **HUD**, and records the result in **ThingsBoard**.
+5. The **operator** reviews the overlay in the headset. To reject, press **Grip**: the HUD calls the **ESP32**, which sweeps the servo and returns it to rest.
+6. The operator drives the belt with the **left stick** (stepper motor, forward/reverse).
 
 ---
 
@@ -69,47 +115,33 @@ Traditional AI-based QC systems require retraining whenever the target defect ch
 
 ## 🔧 Hardware Implementation
 
-The control unit is built around an **ESP32 DevKit V1**. Firmware: [`360ControlUnit/src/main.cpp`](./360ControlUnit/src/main.cpp). Schematic (KiCad 10.0): [`controlunit_schematic/`](./controlunit_schematic).
-
-### Block diagram
+The control unit is built around an **ESP32 DevKit V1** with three outputs: a **stepper motor** (conveyor belt), a **servo** (reject arm) and **red/green LEDs** (signal light).
+Firmware: [`360ControlUnit/src/main.cpp`](./360ControlUnit/src/main.cpp) · Schematic (KiCad 10.0): [`controlunit_schematic/`](./controlunit_schematic)
 
 ```text
-                          +5V DC (J3, 2 A) ──► servo, buzzer, ESP32 VIN
-                                                (3.3 V from the DevKit regulator)
-
- IR sensor (J1) ──GPIO 4──►┐
-                           │
-                         ESP32 ──GPIO 18──► Servo (J2)       → reject arm
-                           │   ──GPIO 21──► R3 → Q1 → Buzzer → reject alert
-                           │   ──GPIO 22──► R1 → Red LED     → reject
-                           └─► ──GPIO 23──► R2 → Green LED   → pass
+ Pico 4 HUD / n8n ──HTTP (Wi-Fi)──► ESP32 ──GPIO 32,33,25,26──► Stepper driver [ULN2003: confirm] ──► Stepper ──► Conveyor belt
+                                      │
+                                      ├──GPIO 18──► Servo (PWM)          ──► Reject arm
+                                      ├──GPIO 22──► 220 Ω ──► Red LED    ──► Reject
+                                      └──GPIO 23──► 220 Ω ──► Green LED  ──► Pass
 ```
-
-### Pin mapping
 
 | Signal | GPIO | Direction | Notes |
 | :--- | :---: | :--- | :--- |
-| IR sensor output | 4 | Input | NPN open-collector, `INPUT_PULLUP`, active LOW |
-| Servo signal | 18 | Output (PWM) | ESP32Servo library, 50 Hz |
-| Buzzer | 21 | Output | Active-high, driven through NPN Q1 (BC547 / 2N2222) |
+| Servo signal | 18 | Output (PWM) | ESP32Servo library, rests at `restAngle` |
 | Red LED | 22 | Output | Active-high, 220 Ω series resistor |
 | Green LED | 23 | Output | Active-high, 220 Ω series resistor |
+| Stepper IN1–IN4 | 32, 33, 25, 26 | Output ×4 | 8-phase half-step, 3 ms per step, direction −1 / 0 / +1 |
 
-### Main components
+| Component | Role |
+| :--- | :--- |
+| ESP32 DevKit V1 (WROOM-32) | Controller, Wi-Fi, HTTP server |
+| Stepper motor + driver ULN2003 | Drives the conveyor belt forward/reverse |
+| Micro servo (SG90 or equivalent, 5 V) | Pushes rejected items off the belt |
+| Red / Green LED + 220 Ω resistors | Reject / Pass signal light |
+| 5 V DC supply (this project using Rapberry Pi) | Powers the ESP32, servo and stepper |
 
-| Ref | Component | Role |
-| :--- | :--- | :--- |
-| U1 | ESP32 DevKit V1 (WROOM-32) | Central controller, Wi-Fi |
-| J1 | IR photoelectric sensor (e.g. E18-D80NK) | Detects an item at the inspection point |
-| J2 | Micro servo (SG90 or equivalent, 5 V) | Pushes rejected items off the belt |
-| D1 / D2 | Red / Green LED | Reject / Pass signal light |
-| Q1 + R3 | NPN transistor + 1 kΩ | Drives the buzzer |
-| J3 | 5 V DC screw terminal (2 A minimum) | Power input |
-| C1 / C2 | 100 nF / 10 µF | 3.3 V decoupling / 5 V bulk |
-
-The IR sensor can be powered from 3.3 V if it supports it. The E18-D80NK is 5 V only.
-
-Full wiring steps and BOM: [`controlunit_schematic/schematicbuildguide.md`](./controlunit_schematic/schematicbuildguide.md)
+Wiring steps: [`controlunit_schematic/schematicbuildguide.md`](./controlunit_schematic/schematicbuildguide.md)
 
 ## 🧠 Code Logic Design
 
@@ -129,17 +161,19 @@ Trigger (ESP32 item event / manual / scheduled)
 ### Decision rule
 
 - The model reports `confidence: 0.0` for every detection, so confidence is **not** used.
-- **Defect Coverage** = summed area of returned boxes ÷ frame area. Reject if coverage ≥ **[FILL: threshold]**.
+- **Defect Coverage** = summed area of returned boxes ÷ frame area. 
 - Every box is shown on the HUD whatever the verdict.
-
-### Fail-Safe rules
 
 | Situation | Result |
 | :--- | :--- |
-| No verdict within 1.1 s | Reject |
-| Model error or model server unreachable | Reject |
-| Threshold unreadable | Reject |
-| [FILL: ESP32 loses connection] | [FILL: behaviour] |
+| Model error, model unreachable, timeout (> 3 s) or unreadable threshold | n8n returns **Reject**; the HUD shows it and the operator decides |
+|No verdict within verdict_window_ms (1100 ms) |Item rejected (resolution_reason records why) [confirm in ControlUnitState.h] |
+| Controller stops sending belt commands | Belt stops within 500 ms (lease expires after 1 s) |
+| Stale or duplicated belt command | Ignored (sequence and lease must advance) |
+| Servo command in auto mode or during a sweep | Refused |
+| Wi-Fi drops | Control task keeps running; ESP32 retries every 5 s |
+| Control task hangs | Watchdog reset after 5 s |
+|Verdict for the wrong item or session | Ignored |
 
 ### ESP32 firmware flow
 
@@ -154,12 +188,58 @@ loop:
           Reject (fail-safe)
   update signal light
 ```
+### Firmware design
 
-**Command priority:** [FILL: manual controller vs. automatic verdict — which wins]
+- **Dedicated control task:** a FreeRTOS task (`item-control`, core 1, 1 ms loop) runs the state machine, conveyor stepping and LEDs independently of HTTP, DNS and socket stalls. A mutex protects shared state.
+- **Hardware watchdog:** the task watchdog (5 s, panic on trigger) resets the board if the control task stalls.
+- **Non-blocking notify:** the n8n webhook call is a small state machine (connect → send → drain) with a timeout and a 2-slot queue. Failures are counted in `notify_failures`, never blocking control.
+- **Item identity:** each boot generates a random 128-bit `controller_session`. A verdict must carry the session and `item_id` of the current item, so stale or duplicated verdicts are ignored.
+- **Conveyor lease:** the belt only moves while the HUD holds a valid lease. Each accepted command must have a higher `sequence` and rotates the lease token (`esp_random`). The lease expires after 1 s, and the belt auto-stops 500 ms after the last command.
+- **Wi-Fi resilience:** modem sleep disabled, auto-reconnect plus a manual retry every 5 s.
+- **Modes:** `manual` (operator drives servo and conveyor from the controller) and `auto`. 
 
-**Firmware techniques:** [FILL: e.g. non-blocking timing with `millis()`, debounce, connection watchdog — keep only what the code really does]
+### Operating modes
 
-**Communication:** [FILL: HTTP / WebSocket / MQTT between n8n, HUD and ESP32]
+The ESP32 boots in **auto** mode, where the belt and servo are locked. Press **X** on the controller to switch to **manual** mode (`POST /mode`). The demo and all documented tests run in manual mode.
+
+| Control | Command | Behaviour |
+| :--- | :--- | :--- |
+| Conveyor | Left stick up/down → `POST /conveyor` | Moves while commands keep arriving; stops 500 ms after the last one. Each command needs a higher `sequence` and a valid lease. After a stop, the stick must return to neutral before the belt moves again |
+| Reject arm | Grip → `POST /servo {sweep:true}` | Servo 0° → 90° (150 ms), hold 400 ms, back to 0° (150 ms). Other commands are refused during the sweep |
+| Mode switch | X → `POST /mode` | Refused while a sweep is running |
+
+An automatic path (IR trigger, `/verdict`, LEDs, 3 s verdict window) exists in the firmware but is **disabled by default** (`CN360_BENCH_ADMISSION_ENABLED=0`) and is not used in the demo.
+
+### Firmware techniques
+
+- **Dedicated control task (FreeRTOS):** the state machine, stepper stepping and servo run in their own task (`item-control`, pinned to core 1, 1 ms cycle). HTTP handling runs in the main loop, so a slow request or Wi-Fi stall cannot block the belt or servo. A mutex protects the shared state.
+- **Non-blocking timing:** all timing uses `millis()` timestamps (servo sweep phases, 3 ms stepper interval, command expiry). The control path never uses `delay()`.
+- **Hardware watchdog:** the ESP32 task watchdog (5 s, panic on trigger) resets the board if the control task stops responding.
+- **Conveyor lease:** the belt moves only while the controller keeps sending commands. Each command must carry a higher `sequence` and the current `lease` token, and the token is re-randomised (`esp_random`) after every accepted command. Stale or replayed commands are ignored. The belt stops 500 ms after the last command, and the lease expires after 1 s.
+- **Neutral-before-move rule:** after any stop, the stick must return to neutral before the belt can move again, which prevents the belt from restarting unexpectedly.
+- **Stepper drive:** 8-phase half-step sequence on 4 GPIOs; all coil pins are driven LOW when stopped to avoid heating the motor.
+- **Safe state machine:** the servo sweep runs as timed phases (out 150 ms, hold 400 ms, return 150 ms). While it runs, other servo commands and mode changes are refused. Servo angles are clamped to 0–180°.
+- **Input validation:** every JSON request is type-checked (direction limited to −1/0/1, identity tokens limited to alphanumeric, `_` and `-`, up to 64 characters). Invalid requests get HTTP 400.
+- **Separation of logic and hardware:** the state machine (`ControlUnitState`) is plain C++ with the clock passed in and returns abstract actions. `main.cpp` only maps actions to GPIO and servo, so the logic can be tested without hardware.
+- **Wi-Fi resilience:** modem sleep disabled to avoid latency spikes, auto-reconnect plus a manual retry every 5 s, static IP.
+- **Safe boot state:** all outputs start LOW and the servo starts at its rest angle (0°).
+
+### Communication
+
+The ESP32 runs an HTTP server on port 80 (static IP `172.20.10.5`). CORS is open so the HUD browser can call it directly.
+
+| Endpoint | Method | Purpose |
+| :--- | :---: | :--- |
+| `/verdict` | POST | `{action: "pass"\|"reject", controller_session, item_id}`. Accepted only for the item currently awaiting a verdict |
+| `/mode` | POST | `{mode: "manual"\|"auto"}` |
+| `/servo` | POST | `{sweep: true}` or `{angle: n}` (manual) |
+| `/conveyor` | POST | `{direction: -1\|0\|1, sequence, lease, controller_session}` |
+| `/conveyor/lease` | GET | Issues a new conveyor lease |
+| `/status` | GET | State, mode, pass/reject counts, resolution reason, notify failures |
+| `/health` | GET | Liveness and uptime |
+| `/reject` | POST | Disabled: always answers `item_identity_required` |
+
+Outbound: when an item is detected, the ESP32 POSTs `{"event":"item_detected","controller_session","item_id","verdict_window_ms"}` to the n8n webhook (`N8N_NOTIFY_URL`).
 
 ---
 
@@ -168,12 +248,12 @@ loop:
 ### 1. Software & Cloud Services
 * **AI & Automation:** NVIDIA LocateAnything API (Vision AI), n8n (locally hosted via Docker or cloud)
 * **Monitoring:** ThingsBoard (local dashboard + durable offline journal)
-* **Database:** Supabase (PostgreSQL for `inspection_results`, `control_actions`, `prompt_history`, `system_logs`) — [FILL: confirm whether Supabase is used in the final build, or is optional alongside ThingsBoard]
+* **Database:** Supabase (PostgreSQL for `inspection_results`, `control_actions`, `prompt_history`, `system_logs`) 
 * **Languages & Frameworks:** Python (FastAPI/Flask, OpenCV), C++ (Arduino IDE), HTML5/CSS3/JavaScript (WebSockets)
 
 ### 2. Hardware Components
 * **Vision & Processing:** Raspberry Pi (Model 4 or 5 recommended), Pi Camera Module or USB webcam
-* **Control & Actuation:** ESP32, servo motor, relay, signal LED, mini conveyor belt, lighting box [FILL: remove or keep IR sensor / solenoid to match the real build]
+* **Control & Actuation:** ESP32, servo motor, signal LED, mini conveyor belt, lighting box
 * **User Interface:** Pico 4 VR headset
 
 ---
@@ -284,22 +364,43 @@ Connect an iPhone with a data-capable Lightning or USB-C cable and enable Person
 See the [Windows USB camera guide](docs/testing/iphone11-windows-usb.md) and [iPhone 11 hardware test results](docs/evidence/iphone11-windows-usb-2026-11-23.md). The camera-only bench keeps actuator and AI services disconnected.
 
 ### Configuration
+Copy `.env.example` to `.env` and set: LocateAnything API key, n8n webhook URL, ESP32 address, ThingsBoard token — list the real variable names. Never commit real keys or tokens.
 
-Copy `.env.example` to `.env` and set: [FILL: LocateAnything API key, n8n webhook URL, ESP32 address, ThingsBoard token — list the real variable names]. Never commit real keys or tokens.
+Create `360ControlUnit/src/secrets.h` (do not commit it; add it to `.gitignore` and commit a `secrets.h.example`):
+
+```cpp
+#define WIFI_SSID "..."
+#define WIFI_PASSWORD "..."
+#define N8N_NOTIFY_URL "http://<n8n-host>:5678/webhook/<path>"
+#define N8N_NOTIFY_TIMEOUT_MS 2000
+```
+
+Build flag `CN360_BENCH_ADMISSION_ENABLED=1` enables automatic item admission (default `0`).
 
 ---
 
 ## 📁 Repository Structure
 
 ```text
-pico-webapp/            Web HUD and server
-n8n/                    Three importable workflows
-thingsboard/            Dashboard and offline journal
-controlunit_schematic/  Wiring and build guide
-docs/                   Setup guide, test guides and evidence
+CN360-group-project/
+├── 360ControlUnit/            ESP32 firmware (HTTP server, state machine, stepper/servo control)
+├── controlunit_schematic/     KiCad schematic and build guide for the control unit
+├── raspberry-pi-streaming/    Raspberry Pi MJPEG stream and /capture endpoint
+├── model-service/             Vision model server (NVIDIA LocateAnything)
+├── n8n/                       Importable workflows: Inspection Loop, Prompt Capture, Health Watchdog
+├── pico-webapp/               Pico 4 Web HUD and HTTPS server
+├── thingsboard/               Monitoring dashboard and offline journal
+├── supabase/                  Database migrations
+├── test-assets/
+│   └── product-defects/       Sample defect images for static-picture tests
+├── docs/                      Setup guide, test guides and evidence
+├── CN360-RUNTIME-HUD.mjs      Runtime entry script for the HUD [confirm]
+├── START-PICO-VR.cmd          Launcher: HUD server + ESP32 connection check
+├── START-IPHONE-USB.cmd       Launcher: iPhone USB camera bench (Windows)
+├── CONTEXT.md                 Shared vocabulary
+├── package.json               Node.js scripts
+└── README.md
 ```
-
-[FILL: adjust to match the real folders]
 
 ---
 
@@ -316,8 +417,10 @@ More in the [complete setup guide](./docs/PICO_SETUP.md).
 ## ⚠️ Limitations & Future Work
 
 - The model returns `confidence: 0.0`, so the decision relies on Defect Coverage, which depends on the threshold being tuned per target.
-- [FILL: other limitations, e.g. lighting sensitivity, belt speed, single-item processing]
-- [FILL: future work, e.g. multi-item tracking, calibrated confidence, more actuators]
+- The demo runs in manual mode: the operator confirms every reject. Automatic admission (item detection, verdict window, signal LEDs) is implemented but disabled and not validated on the bench.
+- The ESP32 API has open CORS and no authentication; use a trusted LAN only.
+- Wi-Fi and static IP are compiled in; changing networks needs a rebuild.
+- Manual sweeps are not counted by the ESP32 (`reject_count`); statistics come from n8n and ThingsBoard.
 
 ---
 
@@ -327,10 +430,10 @@ More in the [complete setup guide](./docs/PICO_SETUP.md).
 
 | Member | Primary Responsibility | Supporting Responsibility |
 | :---: | :--- | :--- |
-| **[Theepop Rattanasubsiri / 6710685014]** | Project management, system architecture, and integration | Requirements, risk tracking, system testing, documentation, and presentation coordination |
+| **Theepop Rattanasubsiri / 6710685014** | Project management, system architecture, and integration | Requirements, risk tracking, system testing, documentation, and presentation coordination |
 | **[FILL: name / ID]** | AI service and n8n workflow | LocateAnything API, routing logic, prompt management, and workflow error handling |
 | **[FILL: name / ID]** | Raspberry Pi vision and streaming | Camera setup, MJPEG streaming, image capture, preprocessing, and edge-to-server communication |
-| **[Chutikan Keedkam / 6610625011]** | ESP32 and mechanical hardware | Sensor input, actuator control, reject mechanism, conveyor assembly, and hardware safety |
+| **Chutikan Keedkam / 6610625011** | ESP32 and mechanical hardware | Sensor input, actuator control, reject mechanism, conveyor assembly, and hardware safety |
 | **[FILL: name / ID]** | Pico 4 Web HUD and data visualization | Web UI, WebSocket communication, bounding-box overlay, controls, and usability testing |
 
 ### 📌 Project Milestones & Documents
@@ -348,6 +451,6 @@ More in the [complete setup guide](./docs/PICO_SETUP.md).
 
 ## 📜 License & Acknowledgments
 
-- **License:** [Academic project]
-- Course CN360 - DIGITAL AND MICROCONTROLLER SYSTEM DEVELOPMENT [Computer Engineering, Thammasat University]
+- **License:** Academic project
+- Course CN360 - DIGITAL AND MICROCONTROLLER SYSTEM DEVELOPMENT - Computer Engineering, Thammasat University
 - Vision model: NVIDIA LocateAnything

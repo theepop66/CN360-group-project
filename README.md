@@ -494,7 +494,7 @@ More in the [complete setup guide](./docs/PICO_SETUP.md).
 | :---: | :--- | :--- |
 | **Theepop Rattanasubsiri / 6710685014** | Project management, system architecture, and integration | Requirements, risk tracking, system testing, documentation, and presentation coordination |
 | **[FILL: name / ID]** | AI service and n8n workflow | LocateAnything API, routing logic, prompt management, and workflow error handling |
-| **[FILL: name / ID]** | Raspberry Pi vision and streaming | Camera setup, MJPEG streaming, image capture, preprocessing, and edge-to-server communication |
+| **Krittin Dansai / 6610685031** | Raspberry Pi vision and streaming | Camera setup, MJPEG streaming, image capture, preprocessing, and edge-to-server communication |
 | **Chutikan Keedkam / 6610625011** | ESP32 and mechanical hardware | Stepper and servo control, reject mechanism, conveyor assembly, and hardware safety |
 | **Panita Chanowit / 6710525012** | Pico 4 Web HUD and data visualization | Web UI, WebSocket communication, bounding-box overlay, controls, and usability testing |
 

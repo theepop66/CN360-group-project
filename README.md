@@ -508,7 +508,7 @@ More in the [complete setup guide](./docs/PICO_SETUP.md).
 | **3** | Progress report 3 | [📊 Slides](https://canva.link/20q62wippspnf5c) | 13/09/2026 |
 | **4** | Progress report 4 | [📊 Slides](https://canva.link/lnwc67bio9i9n3j) | 26/10/2026 |
 | **5** | Progress report 5 | [📊 Slides](https://canva.link/77dzm3v1boi370s) | 16/11/2026 |
-| **6** | Final | [📄 Guide Paper](https://drive.google.com/file/d/1GIWvfzty467WsSKTdA5Jbn_dT7B9Iw72/view?usp=sharing) · [📊 Slides](https://canva.link/d0jn07rutlvtyid) | 14/12/2026 |
+| **6** | Final | [📄 Guide Paper](https://drive.google.com/file/d/1mRqxwxvjMTab_JGkvGrbeKIUbltOeXCP/view?usp=sharing) · [📊 Slides](https://canva.link/d0jn07rutlvtyid) | 14/12/2026 |
 
 ---
 

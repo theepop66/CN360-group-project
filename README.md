@@ -497,6 +497,7 @@ More in the [complete setup guide](./docs/PICO_SETUP.md).
 | **Krittin Dansai / 6610685031** | Raspberry Pi vision and streaming | Camera setup, MJPEG streaming, image capture, preprocessing, and edge-to-server communication |
 | **Chutikan Keedkam / 6610625011** | ESP32 and mechanical hardware | Stepper and servo control, reject mechanism, conveyor assembly, and hardware safety |
 | **Panita Chanowit / 6710525012** | Pico 4 Web HUD and data visualization | Web UI, WebSocket communication, bounding-box overlay, controls, and usability testing |
+| **Ratchanon Moungwichean / 6610685304** | Detection relay, database, and n8n integration | Pi-to-n8n frame push, Supabase schema, relay token setup, contract tests, and documentation |
 
 ### 📌 Project Milestones & Documents
 

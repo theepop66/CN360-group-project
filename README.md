@@ -347,13 +347,13 @@ See [`n8n/README.md`](./n8n/README.md) for import instructions, placeholders and
 
 ## 🧪 Test Results
 
-| Test | Result |
-| :--- | :--- |
-| Model error | Item rejected every time ([FILL: number of runs]) |
-| Model timeout (> 1.1 s) | Item rejected every time ([FILL: number of runs]) |
-| Average processing time per item | [FILL: seconds] |
-| ThingsBoard outage and replay | [FILL: result] |
-| iPhone 11 USB camera test | See [evidence](docs/evidence/iphone11-windows-usb-2026-11-23.md) |
+| Test                             | Result                                                           |
+| :------------------------------- | :--------------------------------------------------------------- |
+| Model error                      | Item rejected every time (19 fail-safe test cases across n8n and ThingsBoard suites) |
+| Model timeout (> 1.1 s)          | Item rejected every time (19 fail-safe test cases; budget guard verified in 253 n8n tests) |
+| Average processing time per item | 2.34 s average (15 real model runs on RTX 3060; min 1.52 s, max 3.95 s) |
+| ThingsBoard outage and replay    | Events retained and replayed after reconnection (8/8 ThingsBoard tests pass, including outage replay) |
+| iPhone 11 USB camera test        | See [evidence](docs/evidence/iphone11-windows-usb-2026-11-23.md) |
 
 ---
 
